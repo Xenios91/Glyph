@@ -15,6 +15,7 @@ from sqlalchemy.pool import NullPool
 from app.database.models import (
     APIKey,
     Base,
+    BehavioralScanReport,
     Binary,
     BinaryFunction,
     Function,
@@ -81,6 +82,7 @@ DB_TABLE_MAP: dict[str, list[Any]] = {
         SimilarityPair.__table__,
         LLMAnalysisResult.__table__,
         ScanReport.__table__,
+        BehavioralScanReport.__table__,
     ],
 }
 
@@ -110,14 +112,42 @@ def _create_engine(url: str) -> AsyncEngine:
 
 
 # Tables that gained a ``user_id`` owner column (multi-tenancy).
-# (table_name, column_name) pairs for the idempotent startup migration.
-_OWNER_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("models", "user_id"),
-    ("predictions", "user_id"),
-    ("functions", "user_id"),
-    ("scan_reports", "user_id"),
-    ("llm_analysis_results", "user_id"),
+# (table_name, column_name, sql_type) triples for the idempotent startup
+# migration.
+_OWNER_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("models", "user_id", "INTEGER"),
+    ("predictions", "user_id", "INTEGER"),
+    ("functions", "user_id", "INTEGER"),
+    ("scan_reports", "user_id", "INTEGER"),
+    ("llm_analysis_results", "user_id", "INTEGER"),
 )
+
+
+async def _ensure_columns(engine: AsyncEngine, columns: tuple[tuple[str, str, str], ...]) -> None:
+    """Add missing columns to pre-existing tables (idempotent).
+
+    ``create_all`` never alters existing tables, so deployments that already
+    have a table get the new columns here with a raw ``ALTER TABLE`` guarded
+    by a column-existence check.
+
+    Args:
+        engine: The async engine to migrate.
+        columns: (table_name, column_name, sql_type) triples to add.
+
+    """
+    async with engine.begin() as conn:
+        if conn.dialect.name != "sqlite":
+            return
+        for table_name, column_name, column_type in columns:
+            rows = (await conn.execute(text(f"PRAGMA table_info({table_name})"))).fetchall()
+            if not rows:
+                # Table does not exist yet; create_all will build it with the column.
+                continue
+            existing_cols = {row[1] for row in rows}
+            if column_name in existing_cols:
+                continue
+            await conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}"))
+            logger.info(f"Added {column_name} column to {table_name} table")
 
 
 async def _ensure_owner_columns(engine: AsyncEngine) -> None:
@@ -127,19 +157,7 @@ async def _ensure_owner_columns(engine: AsyncEngine) -> None:
     ``create_all`` never alters existing tables, so the new columns are added
     here with a raw ``ALTER TABLE`` guarded by a column-existence check.
     """
-    async with engine.begin() as conn:
-        if conn.dialect.name != "sqlite":
-            return
-        for table_name, column_name in _OWNER_COLUMNS:
-            rows = (await conn.execute(text(f"PRAGMA table_info({table_name})"))).fetchall()
-            if not rows:
-                # Table does not exist yet; create_all will build it with the column.
-                continue
-            existing_cols = {row[1] for row in rows}
-            if column_name in existing_cols:
-                continue
-            await conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} INTEGER"))
-            logger.info(f"Added {column_name} column to {table_name} table")
+    await _ensure_columns(engine, _OWNER_COLUMNS)
 
 
 # (table_name, column_name, sql_type) triples for the LLM verdict columns added
@@ -158,19 +176,7 @@ async def _ensure_llm_verdict_columns(engine: AsyncEngine) -> None:
     have the table (from before the verdict feature) get the new columns here
     with a raw ``ALTER TABLE`` guarded by a column-existence check.
     """
-    async with engine.begin() as conn:
-        if conn.dialect.name != "sqlite":
-            return
-        for table_name, column_name, column_type in _LLM_VERDICT_COLUMNS:
-            rows = (await conn.execute(text(f"PRAGMA table_info({table_name})"))).fetchall()
-            if not rows:
-                # Table does not exist yet; create_all will build it with the column.
-                continue
-            existing_cols = {row[1] for row in rows}
-            if column_name in existing_cols:
-                continue
-            await conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}"))
-            logger.info(f"Added {column_name} column to {table_name} table")
+    await _ensure_columns(engine, _LLM_VERDICT_COLUMNS)
 
 
 # (table_name, column_name, sql_type) for the denormalized prediction function
@@ -187,19 +193,7 @@ async def _ensure_prediction_count_columns(engine: AsyncEngine) -> None:
     have the table (from before the lightweight-list feature) get the new
     column here with a raw ``ALTER TABLE`` guarded by a column-existence check.
     """
-    async with engine.begin() as conn:
-        if conn.dialect.name != "sqlite":
-            return
-        for table_name, column_name, column_type in _PREDICTION_COUNT_COLUMNS:
-            rows = (await conn.execute(text(f"PRAGMA table_info({table_name})"))).fetchall()
-            if not rows:
-                # Table does not exist yet; create_all will build it with the column.
-                continue
-            existing_cols = {row[1] for row in rows}
-            if column_name in existing_cols:
-                continue
-            await conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}"))
-            logger.info(f"Added {column_name} column to {table_name} table")
+    await _ensure_columns(engine, _PREDICTION_COUNT_COLUMNS)
 
 
 # The per-user prediction unique constraint. Older schemas have
@@ -209,22 +203,107 @@ _PREDICTION_OLD_UNIQUE_COLS = ("task_name", "model_name")
 _PREDICTION_NEW_UNIQUE_COLS = ("task_name", "model_name", "user_id")
 
 
-def _prediction_unique_columns(conn: Any) -> tuple[str, ...] | None:
-    """Return the column tuple of the predictions unique index, or None.
+def _unique_columns_for(conn: Any, table: str, candidates: tuple[tuple[str, ...], ...]) -> tuple[str, ...] | None:
+    """Return the column tuple of a table's unique index, or None.
 
     Inspects the table's unique indexes via PRAGMA and returns the column
-    ordering of the one that covers (task_name, model_name[, user_id]).
+    ordering of the one whose columns match one of *candidates*.
+
+    Args:
+        conn: A synchronous connection.
+        table: The table name to inspect.
+        candidates: Column tuples identifying the expected unique index.
+
     """
-    rows = conn.execute(text("PRAGMA index_list(predictions)")).fetchall()
+    rows = conn.execute(text(f"PRAGMA index_list({table})")).fetchall()
     for row in rows:
         # row: (seq, name, unique, origin, partial)
         name, unique = row[1], row[2]
         if not unique:
             continue
         cols = tuple(r[2] for r in conn.execute(text(f"PRAGMA index_info({name})")).fetchall())
-        if cols in (_PREDICTION_OLD_UNIQUE_COLS, _PREDICTION_NEW_UNIQUE_COLS):
+        if cols in candidates:
             return cols
     return None
+
+
+def _prediction_unique_columns(conn: Any) -> tuple[str, ...] | None:
+    """Return the column tuple of the predictions unique index, or None.
+
+    Inspects the table's unique indexes via PRAGMA and returns the column
+    ordering of the one that covers (task_name, model_name[, user_id]).
+    """
+    return _unique_columns_for(conn, "predictions", (_PREDICTION_OLD_UNIQUE_COLS, _PREDICTION_NEW_UNIQUE_COLS))
+
+
+_PREDICTION_COLUMNS: tuple[str, ...] = (
+    "id",
+    "task_name",
+    "model_name",
+    "functions_data",
+    "created_at",
+    "modified_at",
+    "user_id",
+    "function_count",
+)
+
+_PREDICTION_NEW_DDL = (
+    "CREATE TABLE predictions ("
+    "id INTEGER NOT NULL, "
+    "task_name VARCHAR(64) NOT NULL, "
+    "model_name VARCHAR(64) NOT NULL, "
+    "functions_data BLOB NOT NULL, "
+    "created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
+    "modified_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
+    "user_id INTEGER, "
+    "function_count INTEGER NOT NULL DEFAULT 0, "
+    "PRIMARY KEY (id), "
+    "CONSTRAINT uq_predictions_task_model_user UNIQUE (task_name, model_name, user_id)"
+    ")"
+)
+
+
+async def _rebuild_with_per_user_constraint(
+    conn: Any,
+    *,
+    table: str,
+    columns: tuple[str, ...],
+    new_ddl: str,
+    old_unique: tuple[str, ...],
+    new_unique: tuple[str, ...],
+    secondary_indexes: tuple[str, ...] = (),
+) -> None:
+    """Rebuild *table* to add ``user_id`` to its unique constraint (SQLite).
+
+    SQLite cannot ALTER a unique constraint, so the table is rebuilt: rename,
+    recreate with the new constraint, copy rows, drop the old table, and
+    recreate the secondary indexes. This is safe without deduplication because
+    the old (tighter) constraint guarantees at most one row per old key, which
+    trivially satisfies the new (looser) per-user constraint.
+
+    Args:
+        conn: An open async connection (caller manages the transaction).
+        table: The table to rebuild.
+        columns: All columns of the table, in order (used for the row copy).
+        new_ddl: The ``CREATE TABLE`` statement for the rebuilt table.
+        old_unique: The old unique-constraint columns (already detected).
+        new_unique: The new (per-user) unique-constraint columns.
+        secondary_indexes: Optional ``CREATE INDEX`` statements to re-run.
+
+    """
+    await conn.execute(text(f"ALTER TABLE {table} RENAME TO {table}_old"))
+    await conn.execute(text(new_ddl))
+    col_list = ", ".join(columns)
+    await conn.execute(text(f"INSERT INTO {table} ({col_list}) SELECT {col_list} FROM {table}_old"))
+    await conn.execute(text(f"DROP TABLE {table}_old"))
+    for index_sql in secondary_indexes:
+        await conn.execute(text(index_sql))
+    logger.info(
+        "Migrated {} unique constraint to per-user scope ({} -> {})",
+        table,
+        ", ".join(old_unique),
+        ", ".join(new_unique),
+    )
 
 
 async def _ensure_prediction_per_user_constraint(engine: AsyncEngine) -> None:
@@ -233,11 +312,8 @@ async def _ensure_prediction_per_user_constraint(engine: AsyncEngine) -> None:
     Older deployments carry ``UNIQUE(task_name, model_name)``. The multi-tenant
     design scopes task-name uniqueness per user, so the constraint becomes
     ``UNIQUE(task_name, model_name, user_id)``. SQLite cannot ALTER a unique
-    constraint, so the table is rebuilt: rename, recreate with the new
-    constraint, copy rows, drop the old table, and recreate the secondary
-    index. This is safe without deduplication because the old (tighter)
-    constraint guarantees at most one row per (task_name, model_name), which
-    trivially satisfies the new (looser) per-user constraint.
+    constraint, so the table is rebuilt (see
+    :func:`_rebuild_with_per_user_constraint`).
     """
     async with engine.begin() as conn:
         if conn.dialect.name != "sqlite":
@@ -250,36 +326,115 @@ async def _ensure_prediction_per_user_constraint(engine: AsyncEngine) -> None:
         if cols is None or cols == _PREDICTION_NEW_UNIQUE_COLS:
             # Already on the per-user constraint (or no recognizable index).
             return
-        # Rebuild the table with the per-user unique constraint.
-        await conn.execute(text("ALTER TABLE predictions RENAME TO predictions_old"))
-        await conn.execute(
-            text(
-                "CREATE TABLE predictions ("
-                "id INTEGER NOT NULL, "
-                "task_name VARCHAR(64) NOT NULL, "
-                "model_name VARCHAR(64) NOT NULL, "
-                "functions_data BLOB NOT NULL, "
-                "created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
-                "modified_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
-                "user_id INTEGER, "
-                "function_count INTEGER NOT NULL DEFAULT 0, "
-                "PRIMARY KEY (id), "
-                "CONSTRAINT uq_predictions_task_model_user UNIQUE (task_name, model_name, user_id)"
-                ")"
-            )
+        await _rebuild_with_per_user_constraint(
+            conn,
+            table="predictions",
+            columns=_PREDICTION_COLUMNS,
+            new_ddl=_PREDICTION_NEW_DDL,
+            old_unique=cols,
+            new_unique=_PREDICTION_NEW_UNIQUE_COLS,
+            secondary_indexes=("CREATE INDEX IF NOT EXISTS ix_predictions_user_id ON predictions (user_id)",),
         )
-        await conn.execute(
-            text(
-                "INSERT INTO predictions "
-                "(id, task_name, model_name, functions_data, created_at, modified_at, user_id, function_count) "
-                "SELECT id, task_name, model_name, functions_data, created_at, modified_at, user_id, function_count "
-                "FROM predictions_old"
-            )
+
+
+_LLM_RESULT_OLD_UNIQUE_COLS = ("target_name", "function_name", "containing_function", "entrypoint")
+_LLM_RESULT_NEW_UNIQUE_COLS = (
+    "target_name",
+    "function_name",
+    "containing_function",
+    "entrypoint",
+    "user_id",
+)
+
+# All llm_analysis_results columns, in order (used for the row copy during the
+# per-user-constraint rebuild). The verdict columns are guaranteed present by
+# the time the rebuild runs (see the init ordering).
+_LLM_RESULT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "target_name",
+    "user_id",
+    "function_name",
+    "containing_function",
+    "entrypoint",
+    "status",
+    "analysis",
+    "error",
+    "model_name",
+    "elapsed_ms",
+    "is_vulnerability",
+    "confidence",
+    "verdict",
+    "created_at",
+    "modified_at",
+)
+
+_LLM_RESULT_NEW_DDL = (
+    "CREATE TABLE llm_analysis_results ("
+    "id INTEGER NOT NULL, "
+    "target_name VARCHAR(256) NOT NULL, "
+    "user_id INTEGER, "
+    "function_name VARCHAR(256) NOT NULL, "
+    "containing_function VARCHAR(256) NOT NULL, "
+    "entrypoint VARCHAR(32) NOT NULL, "
+    "status VARCHAR(16) NOT NULL, "
+    "analysis TEXT NOT NULL DEFAULT '', "
+    "error TEXT NOT NULL DEFAULT '', "
+    "model_name VARCHAR(128) NOT NULL DEFAULT '', "
+    "elapsed_ms INTEGER NOT NULL DEFAULT 0, "
+    "is_vulnerability BOOLEAN, "
+    "confidence VARCHAR(16) NOT NULL DEFAULT '', "
+    "verdict VARCHAR(32) NOT NULL DEFAULT '', "
+    "created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
+    "modified_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
+    "PRIMARY KEY (id), "
+    "CONSTRAINT uq_llm_analysis_target_function "
+    "UNIQUE (target_name, function_name, containing_function, entrypoint, user_id)"
+    ")"
+)
+
+
+def _llm_result_unique_columns(conn: Any) -> tuple[str, ...] | None:
+    """Return the column tuple of the llm_analysis_results unique index, or None.
+
+    Inspects the table's unique indexes via PRAGMA and returns the column
+    ordering of the one that covers the (old or new) unique key.
+    """
+    return _unique_columns_for(conn, "llm_analysis_results", (_LLM_RESULT_OLD_UNIQUE_COLS, _LLM_RESULT_NEW_UNIQUE_COLS))
+
+
+async def _ensure_llm_result_per_user_constraint(engine: AsyncEngine) -> None:
+    """Migrate the llm_analysis_results unique constraint to per-user scope (idempotent).
+
+    Older deployments carry ``UNIQUE(target_name, function_name,
+    containing_function, entrypoint)``. The multi-tenant design scopes stored
+    LLM results per user, so the constraint becomes
+    ``UNIQUE(target_name, function_name, containing_function, entrypoint,
+    user_id)``. SQLite cannot ALTER a unique constraint, so the table is
+    rebuilt (see :func:`_rebuild_with_per_user_constraint`).
+    """
+    async with engine.begin() as conn:
+        if conn.dialect.name != "sqlite":
+            return
+        rows = (await conn.execute(text("PRAGMA table_info(llm_analysis_results)"))).fetchall()
+        if not rows:
+            # Table does not exist yet; create_all builds it with the new constraint.
+            return
+        cols = await conn.run_sync(lambda sync_conn: _llm_result_unique_columns(sync_conn))
+        if cols is None or cols == _LLM_RESULT_NEW_UNIQUE_COLS:
+            # Already on the per-user constraint (or no recognizable index).
+            return
+        await _rebuild_with_per_user_constraint(
+            conn,
+            table="llm_analysis_results",
+            columns=_LLM_RESULT_COLUMNS,
+            new_ddl=_LLM_RESULT_NEW_DDL,
+            old_unique=cols,
+            new_unique=_LLM_RESULT_NEW_UNIQUE_COLS,
+            secondary_indexes=(
+                "CREATE INDEX IF NOT EXISTS ix_llm_analysis_results_target_name ON llm_analysis_results (target_name)",
+                "CREATE INDEX IF NOT EXISTS ix_llm_analysis_results_user_id ON llm_analysis_results (user_id)",
+            ),
         )
-        await conn.execute(text("DROP TABLE predictions_old"))
-        # Recreate the secondary index that the model declares on user_id.
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_predictions_user_id ON predictions (user_id)"))
-        logger.info("Migrated predictions unique constraint to per-user scope")
 
 
 async def _backfill_prediction_function_count() -> None:
@@ -471,6 +626,9 @@ async def init_async_databases() -> None:
         # Per-user prediction unique constraint (table rebuild for SQLite).
         if name == "predictions":
             await _ensure_prediction_per_user_constraint(async_engines[name])
+        # Per-user LLM result unique constraint (table rebuild for SQLite).
+        if name == "intelligence":
+            await _ensure_llm_result_per_user_constraint(async_engines[name])
     try:
         await _backfill_owner_columns()
     except Exception as e:  # pragma: no cover - defensive: never block startup

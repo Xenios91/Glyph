@@ -166,9 +166,6 @@ class DecompileStep(PipelineStep):
     the binary, extracting function information.
     """
 
-    def __init__(self) -> None:
-        """Initialize the decompile step."""
-
     def get_name(self) -> str:
         """Return the name of this step."""
         return "DecompileStep"
@@ -213,9 +210,6 @@ class TokenizeStep(PipelineStep):
     joining them into strings for further processing.
     """
 
-    def __init__(self) -> None:
-        """Initialize the tokenize step."""
-
     def get_name(self) -> str:
         """Return the name of this step."""
         return "TokenizeStep"
@@ -257,9 +251,6 @@ class FilterStep(PipelineStep):
     This step applies token filtering to normalize addresses, function names,
     variable names, and remove comments.
     """
-
-    def __init__(self) -> None:
-        """Initialize the filter step."""
 
     def get_name(self) -> str:
         """Return the name of this step."""
@@ -307,9 +298,6 @@ class FeatureExtractStep(PipelineStep):
     TfidfVectorizer to avoid redundant transformations.
     """
 
-    def __init__(self) -> None:
-        """Initialize the feature extraction step."""
-
     def get_name(self) -> str:
         """Return the name of this step."""
         return "FeatureExtractStep"
@@ -349,9 +337,6 @@ class TrainStep(PipelineStep):
     the trained model to persistence.
     """
 
-    def __init__(self) -> None:
-        """Initialize the train step."""
-
     def get_name(self) -> str:
         """Return the name of this step."""
         return "TrainStep"
@@ -386,6 +371,14 @@ class TrainStep(PipelineStep):
             return context
 
         user_id = context.metadata.get("user_id")
+
+        # Restrict to functions with non-empty tokens, mirroring the filter in
+        # FeatureExtractStep, so that len(labels) == len(tokens) and scikit-learn
+        # never sees a sample-count mismatch.
+        filtered_functions = [f for f in filtered_functions if f.get("tokens")]
+        if not filtered_functions:
+            context.error = "No functions with non-empty tokens available for training"
+            return context
 
         labels = [f.get("functionName", "Unknown") for f in filtered_functions]
 
@@ -442,9 +435,6 @@ class PredictStep(PipelineStep):
     This step loads a trained model and runs predictions on the extracted
     features, applying a probability threshold to filter uncertain predictions.
     """
-
-    def __init__(self) -> None:
-        """Initialize the predict step."""
 
     def get_name(self) -> str:
         """Return the name of this step."""
@@ -524,9 +514,6 @@ class SaveRawFunctionsStep(PipelineStep):
     C code output from Ghidra without any tokenization or filtering.
     """
 
-    def __init__(self) -> None:
-        """Initialize the save raw functions step."""
-
     def get_name(self) -> str:
         """Return the name of this step."""
         return "SaveRawFunctionsStep"
@@ -587,9 +574,6 @@ class LoadBinaryFunctionsStep(PipelineStep):
     Used at the start of task pipelines (ML Training, ML Prediction,
     Code Reuse) to load stored raw functions instead of re-decompiling.
     """
-
-    def __init__(self) -> None:
-        """Initialize the load binary functions step."""
 
     def get_name(self) -> str:
         """Return the name of this step."""

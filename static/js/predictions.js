@@ -72,6 +72,15 @@ async function deletePrediction() {
 
     const taskToDelete = extractLabelValue(taskNameElement);
 
+    const confirmed = await showConfirm({
+        title: 'Delete Prediction',
+        message: 'Are you sure you want to delete prediction "' + taskToDelete + '"?',
+        confirmLabel: 'Delete',
+        cancelLabel: 'Cancel'
+    });
+
+    if (!confirmed) return;
+
     try {
         const response = await authenticatedFetch(`/api/v1/predictions/deletePrediction?task_name=${encodeURIComponent(taskToDelete)}`, {
             method: 'DELETE',
@@ -108,9 +117,13 @@ async function deleteSelectedPredictions() {
         return;
     }
 
-    const confirmed = confirm(
-        `Are you sure you want to delete ${taskNames.length} prediction(s)?`
-    );
+    const confirmed = await showConfirm({
+        title: 'Delete Predictions',
+        message: 'Are you sure you want to delete ' + taskNames.length +
+            ' prediction(s): ' + taskNames.join(', ') + '?',
+        confirmLabel: 'Delete',
+        cancelLabel: 'Cancel'
+    });
 
     if (!confirmed) return;
 
@@ -193,6 +206,11 @@ onDomReady(function() {
     // Add click handler directly to table rows for predictions list page
     const clickableRows = document.querySelectorAll('.clickable-row');
     clickableRows.forEach(row => {
+        // Skip rows owned by table delegation (their table declares a
+        // non-empty data-click-handler); the delegated listener handles them.
+        const table = row.closest('table[data-click-handler]');
+        if (table && table.dataset.clickHandler) return;
+
         row.addEventListener('click', function(e) {
             // Don't navigate if clicking a checkbox
             const checkbox = e.target.closest('.prediction-select-checkbox, .prediction-select-all');
@@ -229,6 +247,11 @@ onDomReady(function() {
 
     // Initialize synchronized scrolling
     initSyncScroll();
+
+    // Initialize diff highlighting on the prediction details page
+    if (typeof initDiffHighlight === 'function') {
+        initDiffHighlight();
+    }
 
     // Attach delete selected button listener (avoids inline onclick which violates CSP)
     const deleteSelectedBtn = document.getElementById('delete-selected-predictions-btn');

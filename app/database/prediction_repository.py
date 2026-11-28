@@ -4,7 +4,7 @@ import asyncio
 from typing import Any
 
 from loguru import logger
-from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,24 @@ from app.database.models import Prediction, get_utc_now
 from app.database.session_handler import close_async_session, get_async_session
 from app.services.request_handler import Prediction as PredictionResult
 from app.utils.secure_deserializer import SecureDeserializationError, secure_dump, secure_load_bytes
+
+
+def _ownership_clause(user_id: int) -> ColumnElement[bool]:
+    """Build an ownership filter for a Prediction query.
+
+    Deny-by-default: only rows owned by the given user are visible.
+    Unowned/legacy rows (``user_id`` IS NULL) are excluded from results,
+    matching the :func:`can_access` rule. The anonymous user (auth disabled,
+    id 0) sees rows created with ``user_id`` 0.
+
+    Args:
+        user_id: The current user's id (0 for anonymous).
+
+    Returns:
+        A SQLAlchemy boolean clause to add to the query's ``where``.
+
+    """
+    return Prediction.user_id == user_id
 
 
 class PredictionRepository:
@@ -37,14 +55,9 @@ class PredictionRepository:
             predictions = result.scalars().all()
             for pred in predictions:
                 try:
-                    raw_preds = await asyncio.to_thread(secure_load_bytes, pred.functions_data)
-                    if not isinstance(raw_preds, list):
-                        logger.warning(
-                            "Prediction data for '{}' is not a list, skipping",
-                            pred.task_name,
-                        )
+                    preds = await _load_prediction_functions(pred.functions_data)
+                    if preds is None:
                         continue
-                    preds: list[dict[str, Any]] = _cast_list(raw_preds)
                     prediction_results.append(
                         PredictionResult(
                             task_name=pred.task_name,
@@ -67,10 +80,10 @@ class PredictionRepository:
     async def count_for_user(user_id: int) -> int:
         """Count the predictions the given user may access.
 
-        Mirrors the ownership rule used by ``can_access``: unowned rows
-        (``user_id IS NULL``) are visible to everyone, while owned rows are
-        visible only to their owner. The anonymous user (auth disabled,
-        id 0) sees only unowned rows.
+        Deny-by-default, matching the ``can_access`` rule: only the user's
+        own rows (``user_id == user_id``) are counted. Unowned/legacy rows
+        (``user_id IS NULL``) are excluded. The anonymous user (auth
+        disabled, id 0) counts rows created with ``user_id`` 0.
 
         This is a single ``COUNT(*)`` query and, unlike
         :meth:`get_predictions_list`, does not load or deserialize the
@@ -85,10 +98,7 @@ class PredictionRepository:
         """
         session: AsyncSession = await get_async_session("predictions")
         try:
-            if user_id == 0:
-                where: ColumnElement[bool] = Prediction.user_id.is_(None)
-            else:
-                where = or_(Prediction.user_id == user_id, Prediction.user_id.is_(None))
+            where: ColumnElement[bool] = _ownership_clause(user_id)
             result = await session.execute(select(func.count()).select_from(Prediction).where(where))
             return result.scalar_one()
         except sa_exc.SQLAlchemyError:
@@ -101,10 +111,10 @@ class PredictionRepository:
     async def get_task_names_for_user(user_id: int) -> list[str]:
         """Get distinct prediction task names the given user may access.
 
-        Mirrors the ownership rule used by ``can_access``: unowned rows
-        (``user_id IS NULL``) are visible to everyone, while owned rows are
-        visible only to their owner. The anonymous user (auth disabled,
-        id 0) sees only unowned rows.
+        Deny-by-default, matching the ``can_access`` rule: only the user's
+        own rows (``user_id == user_id``) are listed. Unowned/legacy rows
+        (``user_id IS NULL``) are excluded. The anonymous user (auth
+        disabled, id 0) sees rows created with ``user_id`` 0.
 
         This is a single query selecting only ``task_name`` and, unlike
         :meth:`get_predictions_list`, does not load or deserialize the
@@ -119,10 +129,7 @@ class PredictionRepository:
         """
         session: AsyncSession = await get_async_session("predictions")
         try:
-            if user_id == 0:
-                where: ColumnElement[bool] = Prediction.user_id.is_(None)
-            else:
-                where = or_(Prediction.user_id == user_id, Prediction.user_id.is_(None))
+            where: ColumnElement[bool] = _ownership_clause(user_id)
             result = await session.execute(select(Prediction.task_name).where(where).distinct())
             return list(result.scalars().all())
         except sa_exc.SQLAlchemyError:
@@ -142,10 +149,10 @@ class PredictionRepository:
 
         Selects only the plain columns ``task_name``, ``model_name``,
         ``function_count`` and ``user_id`` for the rows the given user may
-        access. Mirrors the ownership rule used by ``can_access``: unowned
-        rows (``user_id IS NULL``) are visible to everyone, owned rows only
-        to their owner, and the anonymous user (auth disabled, id 0) sees
-        only unowned rows.
+        access. Deny-by-default, matching the ``can_access`` rule: only the
+        user's own rows (``user_id == user_id``) are returned; unowned/
+        legacy rows (``user_id IS NULL``) are excluded. The anonymous user
+        (auth disabled, id 0) sees rows created with ``user_id`` 0.
 
         Unlike :meth:`get_predictions_list`, this never loads or
         deserializes the ``functions_data`` BLOBs, so it stays fast and
@@ -163,11 +170,7 @@ class PredictionRepository:
         """
         session: AsyncSession = await get_async_session("predictions")
         try:
-            where: ColumnElement[bool] = (
-                Prediction.user_id.is_(None)
-                if user_id == 0
-                else or_(Prediction.user_id == user_id, Prediction.user_id.is_(None))
-            )
+            where: ColumnElement[bool] = _ownership_clause(user_id)
             stmt = (
                 select(
                     Prediction.task_name,
@@ -210,7 +213,8 @@ class PredictionRepository:
             task_name: Name of the task.
             model_name: Name of the model.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own row and unowned/legacy rows are considered.
+                the caller's own row is considered (unowned/legacy rows are
+                excluded, matching the deny-by-default ``can_access`` rule).
 
         Returns:
             PredictionResult object if found, otherwise None.
@@ -220,30 +224,21 @@ class PredictionRepository:
         try:
             where: ColumnElement[bool] = (Prediction.task_name == task_name) & (Prediction.model_name == model_name)
             if user_id is not None:
-                if user_id == 0:
-                    where = where & Prediction.user_id.is_(None)
-                else:
-                    where = where & or_(Prediction.user_id == user_id, Prediction.user_id.is_(None))
+                where = where & _ownership_clause(user_id)
             result = await session.execute(select(Prediction).where(where))
             row = result.scalar_one_or_none()
             if row is None:
                 return None
 
             try:
-                raw_prediction_data = await asyncio.to_thread(secure_load_bytes, row.functions_data)
-                if not isinstance(raw_prediction_data, list):
-                    logger.warning(
-                        "Prediction data for task '{}' is not a list, expected list got {}",
-                        task_name,
-                        type(raw_prediction_data).__name__,
-                    )
-                    return None
-                prediction_data: list[dict[str, Any]] = _cast_list(raw_prediction_data)
+                prediction_data = await _load_prediction_functions(row.functions_data)
             except SecureDeserializationError:
                 logger.exception("Secure deserialization blocked prediction for task '{}'", task_name)
                 return None
             except Exception:
                 logger.exception("Failed to deserialize prediction for task '{}'", task_name)
+                return None
+            if prediction_data is None:
                 return None
 
             return PredictionResult(
@@ -337,33 +332,25 @@ class PredictionRepository:
         try:
             where: ColumnElement[bool] = (Prediction.model_name == model_name) & (Prediction.task_name == task_name)
             if user_id is not None:
-                if user_id == 0:
-                    where = where & Prediction.user_id.is_(None)
-                else:
-                    where = where & or_(Prediction.user_id == user_id, Prediction.user_id.is_(None))
+                where = where & _ownership_clause(user_id)
             result = await session.execute(select(Prediction).where(where))
             row = result.scalar_one_or_none()
             if row is None:
                 return {}
 
             try:
-                raw_predictions = await asyncio.to_thread(secure_load_bytes, row.functions_data)
-                if not isinstance(raw_predictions, list):
-                    logger.warning(
-                        "Predictions data is not a list, expected list got {}",
-                        type(raw_predictions).__name__,
-                    )
-                    return {}
-                predictions: list[dict[str, Any]] = _cast_list(raw_predictions)
-                for function in predictions:
-                    if function.get("functionName") == function_name:
-                        return function
+                predictions = await _load_prediction_functions(row.functions_data)
             except SecureDeserializationError:
                 logger.exception("Secure deserialization blocked predictions")
                 return {}
             except Exception:
                 logger.exception("Failed to deserialize predictions")
                 return {}
+            if predictions is None:
+                return {}
+            for function in predictions:
+                if function.get("functionName") == function_name:
+                    return function
         except sa_exc.SQLAlchemyError:
             logger.exception(
                 "Failed to retrieve prediction function '{}' from task '{}'",
@@ -421,18 +408,32 @@ class PredictionRepository:
             await close_async_session(session)
 
     @staticmethod
-    async def delete_model_predictions(model_name: str) -> None:
-        """Delete all predictions for a model from the database.
+    async def delete_model_predictions(model_name: str, user_id: int | None = None) -> None:
+        """Delete predictions for a model from the database.
 
         Uses bulk DELETE statement for better performance.
 
+        Scoped to the caller when ``user_id`` is provided so a same-named model
+        cannot cause another user's rows to be deleted (the per-user unique key
+        allows several users to hold predictions for the same model_name, e.g.
+        via a legacy/unowned model). Deny-by-default, matching the
+        ``can_access`` rule: only the caller's own rows are deleted; unowned/
+        legacy rows and rows owned by another user are left untouched. When
+        ``user_id`` is None the delete is unscoped (legacy/admin cleanup
+        behavior).
+
         Args:
             model_name: Name of the model.
+            user_id: The caller's user id (0 for anonymous). When provided, only
+                the caller's own rows are deleted.
 
         """
         session: AsyncSession = await get_async_session("predictions")
         try:
-            await session.execute(delete(Prediction).where(Prediction.model_name == model_name))
+            stmt = delete(Prediction).where(Prediction.model_name == model_name)
+            if user_id is not None:
+                stmt = stmt.where(_ownership_clause(user_id))
+            await session.execute(stmt)
             await session.commit()
             logger.info("Predictions for model '{}' deleted", model_name)
         except sa_exc.SQLAlchemyError:
@@ -520,7 +521,8 @@ class PredictionRepository:
             task_name: Name of the task.
             model_name: Name of the model.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own row and unowned/legacy rows are considered.
+                the caller's own row is considered (unowned/legacy rows are
+                excluded, matching the deny-by-default ``can_access`` rule).
 
         Returns:
             The owning user_id, or None if the prediction does not exist
@@ -531,10 +533,7 @@ class PredictionRepository:
         try:
             where: ColumnElement[bool] = (Prediction.task_name == task_name) & (Prediction.model_name == model_name)
             if user_id is not None:
-                if user_id == 0:
-                    where = where & Prediction.user_id.is_(None)
-                else:
-                    where = where & or_(Prediction.user_id == user_id, Prediction.user_id.is_(None))
+                where = where & _ownership_clause(user_id)
             result = await session.execute(select(Prediction.user_id).where(where))
             return result.scalar_one_or_none()
         except sa_exc.SQLAlchemyError:
@@ -592,3 +591,28 @@ def _cast_list(data: Any) -> list[dict[str, Any]]:
     from typing import cast
 
     return cast(list[dict[str, Any]], data)
+
+
+async def _load_prediction_functions(functions_data: Any) -> list[dict[str, Any]] | None:
+    """Deserialize a prediction's ``functions_data`` BLOB into a list of dicts.
+
+    Runs the secure deserializer off the event loop and validates the result is
+    a list. Returns ``None`` when the payload is not a list; the caller decides
+    how to treat that (skip, return None, return {}).
+
+    Args:
+        functions_data: The raw ``functions_data`` BLOB.
+
+    Returns:
+        The deserialized function list, or ``None`` if it is not a list.
+
+    Raises:
+        SecureDeserializationError: If the secure deserializer blocks the payload.
+        Exception: If deserialization fails for any other reason.
+
+    """
+    raw = await asyncio.to_thread(secure_load_bytes, functions_data)
+    if not isinstance(raw, list):
+        logger.warning("Prediction data is not a list; expected list, got {}", type(raw).__name__)
+        return None
+    return _cast_list(raw)
