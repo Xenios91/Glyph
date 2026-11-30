@@ -742,12 +742,23 @@ class TestAnalyzeBinaryAndDecompile:
                     analyze=False,
                 )
 
-    def test_analyze_binary_import_error_fallback(self) -> None:
-        """Test fallback when pyghidra import fails."""
-        # When pyghidra import fails, open_program returns None which causes issues
-        # This tests the ImportError fallback creates a mock pyghidra
+    def test_analyze_binary_import_error_raises_runtime_error(self) -> None:
+        """Test that a descriptive RuntimeError is raised when pyghidra cannot be imported.
+
+        conftest.py injects a MagicMock for pyghidra at session start; setting
+        ``sys.modules["pyghidra"] = None`` makes the in-function ``import pyghidra``
+        raise ImportError, exercising the ``except ImportError`` branch.
+        """
         with mock.patch.dict("sys.modules", {"pyghidra": None}):
-            # The fallback creates: type("pyghidra", (), {"started": lambda: False, "start": lambda: None, "open_program": lambda *a, **k: None})
-            # open_program returns None, so with statement will fail
-            with pytest.raises((AttributeError, TypeError)):
+            with pytest.raises(RuntimeError, match="pyghidra"):
+                analyze_binary_and_decompile("/path/to/binary")
+
+    def test_analyze_binary_open_program_none_raises_runtime_error(self) -> None:
+        """Test that a RuntimeError is raised when pyghidra.open_program returns None."""
+        mock_pyghidra = mock.MagicMock()
+        mock_pyghidra.started.return_value = True
+        mock_pyghidra.open_program.return_value = None
+
+        with mock.patch.dict("sys.modules", {"pyghidra": mock_pyghidra}):
+            with pytest.raises(RuntimeError, match=r"pyghidra\.open_program failed for '/path/to/binary'"):
                 analyze_binary_and_decompile("/path/to/binary")

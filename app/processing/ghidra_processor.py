@@ -165,17 +165,21 @@ def analyze_binary_and_decompile(binary_path: str) -> dict[str, list[Any]]:
     pyghidra: Any
     try:
         import pyghidra
-    except ImportError:
-        pyghidra = type(
-            "pyghidra",
-            (),
-            {"started": lambda: False, "start": lambda: None, "open_program": lambda *a, **k: None},
-        )
+    except ImportError as exc:
+        raise RuntimeError(
+            "pyghidra is not installed; Ghidra decompilation is unavailable in this "
+            "environment. Install pyghidra (and a JDK + Ghidra with GHIDRA_INSTALL_DIR "
+            "set) to enable decompilation."
+        ) from exc
 
     if not pyghidra.started():
         pyghidra.start()
 
-    with pyghidra.open_program(binary_path, project_location="/tmp/", analyze=False) as flat_api:
+    program_ctx = pyghidra.open_program(binary_path, project_location="/tmp/", analyze=False)
+    if program_ctx is None:
+        raise RuntimeError(f"pyghidra.open_program failed for {binary_path!r}")
+
+    with program_ctx as flat_api:
         program = flat_api.getCurrentProgram()
 
         try:
