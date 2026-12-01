@@ -196,6 +196,23 @@ async def _ensure_prediction_count_columns(engine: AsyncEngine) -> None:
     await _ensure_columns(engine, _PREDICTION_COUNT_COLUMNS)
 
 
+# (table_name, column_name, sql_type) for the batch taint-analysis results
+# column added after the initial scan_reports schema.
+_TAINT_JSON_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("scan_reports", "taint_json", "TEXT NOT NULL DEFAULT '[]'"),
+)
+
+
+async def _ensure_taint_json_columns(engine: AsyncEngine) -> None:
+    """Add the ``taint_json`` column to pre-existing scan_reports tables.
+
+    ``create_all`` never alters existing tables, so deployments that already
+    have the table (from before the batch taint feature) get the new column
+    here with a raw ``ALTER TABLE`` guarded by a column-existence check.
+    """
+    await _ensure_columns(engine, _TAINT_JSON_COLUMNS)
+
+
 # The per-user prediction unique constraint. Older schemas have
 # UNIQUE(task_name, model_name); current schemas have
 # UNIQUE(task_name, model_name, user_id). Detected via PRAGMA index_info.
@@ -623,6 +640,8 @@ async def init_async_databases() -> None:
         await _ensure_llm_verdict_columns(async_engines[name])
         # Denormalized prediction function count for lightweight list queries.
         await _ensure_prediction_count_columns(async_engines[name])
+        # Batch taint-analysis results for scan reports.
+        await _ensure_taint_json_columns(async_engines[name])
         # Per-user prediction unique constraint (table rebuild for SQLite).
         if name == "predictions":
             await _ensure_prediction_per_user_constraint(async_engines[name])

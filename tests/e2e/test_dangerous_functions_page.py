@@ -737,7 +737,7 @@ class TestColumnSorting:
 
         _display_sort_fixture(page)
 
-        expected_keys = ["function_name", "containing_function", "severity", "llm"]
+        expected_keys = ["function_name", "containing_function", "severity", "taint", "llm"]
         for key in expected_keys:
             header = page.locator(f'.scan-results-table th[data-sort="{key}"]')
             expect(header).to_have_count(1)
@@ -890,7 +890,7 @@ class TestColumnSorting:
         # The new report shows in its original (unsorted) order and no header
         # carries a sort indicator.
         assert _visible_row_function_names(page) == ["gets", "strcpy"]
-        for key in ["function_name", "containing_function", "severity", "llm"]:
+        for key in ["function_name", "containing_function", "severity", "taint", "llm"]:
             expect(page.locator(f'.scan-results-table th[data-sort="{key}"]')).to_have_attribute("aria-sort", "none")
 
     def test_sorting_works_with_pagination(self, page: Any, server: Any) -> None:
@@ -972,9 +972,14 @@ def _display_taint_fixture(page: Any, target_type: str, target_value: str) -> No
             opt.textContent = args.targetValue;
             targetSelect.appendChild(opt);
             targetSelect.value = args.targetValue;
+            // Mirror the real scan flow: the report's model_name is the target's
+            // display name (e.g. "Binary 5" for binaries), which is what
+            // hasFindingsForCurrentTarget() compares against.
+            const modelName =
+                typeof getCurrentTargetName === 'function' ? getCurrentTargetName() : args.targetValue;
             displayResults(
                 {
-                    model_name: args.targetValue,
+                    model_name: modelName,
                     critical_count: 1,
                     high_count: 1,
                     medium_count: 0,
@@ -996,7 +1001,7 @@ def _display_taint_fixture(page: Any, target_type: str, target_value: str) -> No
                         },
                     ],
                 },
-                args.targetValue
+                modelName
             );
         }""",
         {"targetType": target_type, "targetValue": target_value},
@@ -1070,3 +1075,276 @@ class TestTaintButtonState:
 
         btn = page.locator("#taint-analyze-btn")
         expect(btn).to_be_enabled()
+
+
+class TestTaintBatchButtonState:
+    """Tests for the 'Run Taint Analysis' batch button enable/disable
+    behavior and its loading state."""
+
+    def test_taint_all_button_disabled_initially(self, page: Any, server: Any) -> None:
+        """The batch button is disabled before any scan has produced findings."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        btn = page.locator("#taint-all-btn")
+        expect(btn).to_have_count(1)
+        expect(btn).to_have_attribute("aria-label", "Run taint analysis for all findings")
+        expect(btn).to_be_disabled()
+
+    def test_taint_all_button_enabled_for_binary_target_with_findings(self, page: Any, server: Any) -> None:
+        """The batch button becomes enabled once a binary target has findings."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-batch-target")
+
+        expect(page.locator("#taint-all-btn")).to_be_enabled()
+
+    def test_taint_all_button_disabled_for_model_target(self, page: Any, server: Any) -> None:
+        """The batch button stays disabled for model targets (no binaryId)."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "model", "taint-batch-model")
+
+        btn = page.locator("#taint-all-btn")
+        expect(btn).to_be_disabled()
+        expect(btn).to_have_attribute("title", "Taint analysis requires a binary target")
+
+    def test_taint_all_button_disabled_for_task_target(self, page: Any, server: Any) -> None:
+        """The batch button stays disabled for task targets (no binaryId)."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "task", "taint-batch-task")
+
+        btn = page.locator("#taint-all-btn")
+        expect(btn).to_be_disabled()
+        expect(btn).to_have_attribute("title", "Taint analysis requires a binary target")
+
+    def test_taint_all_button_loading_state_toggles(self, page: Any, server: Any) -> None:
+        """The batch button swaps to a loading label while the request is in
+        flight and re-enables when it completes."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-batch-loading")
+        expect(page.locator("#taint-all-btn")).to_be_enabled()
+
+        # Simulate the in-flight state right after the button was clicked.
+        page.evaluate("setTaintAllLoading(true)")
+        btn = page.locator("#taint-all-btn")
+        expect(btn).to_be_disabled()
+        assert (
+            page.evaluate("() => document.querySelector('#taint-all-btn .btn-text').classList.contains('is-hidden')")
+            is True
+        )
+        assert (
+            page.evaluate("() => document.querySelector('#taint-all-btn .btn-loading').classList.contains('is-hidden')")
+            is False
+        )
+
+        # When the request completes the button re-enables for the binary target.
+        page.evaluate("setTaintAllLoading(false)")
+        expect(btn).to_be_enabled()
+        assert (
+            page.evaluate("() => document.querySelector('#taint-all-btn .btn-text').classList.contains('is-hidden')")
+            is False
+        )
+        assert (
+            page.evaluate("() => document.querySelector('#taint-all-btn .btn-loading').classList.contains('is-hidden')")
+            is True
+        )
+
+    def test_taint_all_button_disabled_while_analysis_pending(self, page: Any, server: Any) -> None:
+        """The batch button is disabled while any finding's taint analysis is
+        still pending, and re-enables once all complete."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-batch-pending")
+        expect(page.locator("#taint-all-btn")).to_be_enabled()
+
+        # Mark one finding as still being analyzed.
+        page.evaluate(
+            """() => {
+                taintPendingIndices.add(0);
+                updateTaintAllButtonState();
+            }"""
+        )
+        expect(page.locator("#taint-all-btn")).to_be_disabled()
+
+        # Once the pending analysis resolves, the button re-enables.
+        page.evaluate(
+            """() => {
+                taintPendingIndices.clear();
+                updateTaintAllButtonState();
+            }"""
+        )
+        expect(page.locator("#taint-all-btn")).to_be_enabled()
+
+
+class TestTaintColumn:
+    """Tests for the Taint column: header, per-row checkbox, and sorting."""
+
+    def test_taint_column_header_present_and_sortable(self, page: Any, server: Any) -> None:
+        """The Taint column header is present, sortable, and starts unsorted."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-col-target")
+
+        header = page.locator('.scan-results-table th[data-sort="taint"]')
+        expect(header).to_have_count(1)
+        expect(header).to_have_attribute("aria-sort", "none")
+        expect(header).to_have_text("Taint")
+
+    def test_taint_cell_placeholder_before_analysis(self, page: Any, server: Any) -> None:
+        """Each Taint cell shows a placeholder dash until analysis runs."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-col-placeholder")
+
+        for index in ("0", "1"):
+            cell = page.locator(f"#scan-results-body tr[data-index='{index}'] .taint-cell")
+            expect(cell.locator(".taint-status-placeholder")).to_have_count(1)
+
+    def test_taint_checkbox_checked_when_user_impacted(self, page: Any, server: Any) -> None:
+        """A finding whose sink is reachable from user input shows a checked
+        checkbox and a 'User-reachable' label."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-col-impacted")
+
+        page.evaluate(
+            """() => {
+                taintResults[0] = {
+                    status: 'success',
+                    report: { user_impacted: true },
+                    user_impacted: true,
+                    source: 'fresh',
+                };
+                renderTaintBadges();
+            }"""
+        )
+
+        row0 = page.locator("#scan-results-body tr[data-index='0'] .taint-cell")
+        expect(row0.locator(".taint-checkbox")).to_be_checked()
+        expect(row0.locator(".taint-status-impacted")).to_have_text("User-reachable")
+
+    def test_taint_checkbox_unchecked_when_not_impacted(self, page: Any, server: Any) -> None:
+        """A finding whose sink is not reachable shows an unchecked checkbox
+        and a 'Not reachable' label."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-col-safe")
+
+        page.evaluate(
+            """() => {
+                taintResults[1] = {
+                    status: 'success',
+                    report: { user_impacted: false },
+                    user_impacted: false,
+                    source: 'fresh',
+                };
+                renderTaintBadges();
+            }"""
+        )
+
+        row1 = page.locator("#scan-results-body tr[data-index='1'] .taint-cell")
+        expect(row1.locator(".taint-checkbox")).not_to_be_checked()
+        expect(row1.locator(".taint-status-safe")).to_have_text("Not reachable")
+
+    def test_taint_cell_error_state(self, page: Any, server: Any) -> None:
+        """A finding whose analysis failed shows an 'Error' button in the cell."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-col-error")
+
+        page.evaluate(
+            """() => {
+                taintResults[0] = {
+                    status: 'error',
+                    report: {},
+                    error: "Sink function 'strcpy' not found in binary 1",
+                    source: 'fresh',
+                };
+                renderTaintBadges();
+            }"""
+        )
+
+        cell = page.locator("#scan-results-body tr[data-index='0'] .taint-cell")
+        expect(cell.locator(".taint-status-error")).to_have_text("Error")
+
+    def test_taint_cell_pending_spinner(self, page: Any, server: Any) -> None:
+        """A finding whose analysis is in flight shows a spinner in the cell."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-col-pending")
+
+        page.evaluate(
+            """() => {
+                taintPendingIndices.add(0);
+                renderTaintBadges();
+            }"""
+        )
+
+        cell = page.locator("#scan-results-body tr[data-index='0'] .taint-cell")
+        expect(cell.locator(".taint-status-pending")).to_be_visible()
+        expect(cell.locator(".taint-spinner")).to_be_visible()
+
+    def test_sort_by_taint_column_orders_impacted_first(self, page: Any, server: Any) -> None:
+        """Sorting by the Taint column puts user-reachable findings first."""
+        register_and_login(page)
+
+        page.goto(f"{BASE_URL}/getDangerousFunctions")
+        page.wait_for_load_state("networkidle")
+
+        _display_taint_fixture(page, "binary", "taint-col-sort")
+
+        # strcpy (index 0) is user-reachable; system (index 1) is not.
+        page.evaluate(
+            """() => {
+                taintResults[0] = { status: 'success', report: {}, user_impacted: true, source: 'fresh' };
+                taintResults[1] = { status: 'success', report: {}, user_impacted: false, source: 'fresh' };
+                renderTaintBadges();
+            }"""
+        )
+
+        header = page.locator('.scan-results-table th[data-sort="taint"]')
+        header.click()
+        expect(header).to_have_attribute("aria-sort", "ascending")
+        assert _visible_row_function_names(page) == ["strcpy", "system"]
+
+        header.click()
+        expect(header).to_have_attribute("aria-sort", "descending")
+        assert _visible_row_function_names(page) == ["system", "strcpy"]

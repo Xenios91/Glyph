@@ -293,6 +293,58 @@ class TaintAnalysisService:
         return paths
 
     @staticmethod
+    def _sink_report_fields(
+        graph: CallGraph,
+        sink: str,
+        entry_points: set[str],
+        input_receivers: set[str],
+    ) -> dict[str, Any]:
+        """Compute the per-sink traversal results shared by analyze/analyze_many.
+
+        Runs the backward reachability traversal from the sink and enumerates
+        the taint paths from entry points and input receivers to the sink.
+
+        Args:
+            graph: The binary's call graph.
+            sink: Sink function name (must be a graph node).
+            entry_points: Entry points of the binary.
+            input_receivers: Functions that receive external input.
+
+        Returns:
+            Dictionary with ``total_tainted_callers``,
+            ``entry_points_reaching_sink``, ``input_receivers_reaching_sink``,
+            ``tainted_callers`` and ``paths``.
+
+        """
+        depths = TaintAnalysisService._backward_reachable(graph, sink, MAX_DEPTH)
+
+        sink_node = graph.nodes[sink]
+        tainted_callers: list[dict[str, Any]] = []
+        for name in sorted(depths):
+            node = graph.nodes.get(name)
+            tainted_callers.append(
+                {
+                    "function_name": name,
+                    "entrypoint": node.entrypoint if node else "",
+                    "depth": depths[name],
+                    "call_count": sink_node.callers.count(name) if name != sink else 0,
+                    "is_entry_point": name in entry_points,
+                    "is_input_receiver": name in input_receivers,
+                }
+            )
+
+        sources = (entry_points | input_receivers) & set(depths)
+        paths = TaintAnalysisService._enumerate_paths(graph, sink, sources, MAX_DEPTH, MAX_PATHS)
+
+        return {
+            "total_tainted_callers": len(tainted_callers),
+            "entry_points_reaching_sink": sorted(entry_points & set(depths)),
+            "input_receivers_reaching_sink": sorted(input_receivers & set(depths)),
+            "tainted_callers": tainted_callers,
+            "paths": paths,
+        }
+
+    @staticmethod
     async def analyze(
         binary_id: int,
         function_name: str,
@@ -344,36 +396,18 @@ class TaintAnalysisService:
         entry_points = set(CallGraphService.find_entry_points(graph))
         input_receivers = TaintAnalysisService.detect_input_receivers(graph, functions)
 
-        depths = TaintAnalysisService._backward_reachable(graph, sink, MAX_DEPTH)
-
-        sink_node = graph.nodes[sink]
-        tainted_callers: list[dict[str, Any]] = []
-        for name in sorted(depths):
-            node = graph.nodes.get(name)
-            tainted_callers.append(
-                {
-                    "function_name": name,
-                    "entrypoint": node.entrypoint if node else "",
-                    "depth": depths[name],
-                    "call_count": sink_node.callers.count(name) if name != sink else 0,
-                    "is_entry_point": name in entry_points,
-                    "is_input_receiver": name in input_receivers,
-                }
-            )
-
-        sources = (entry_points | input_receivers) & set(depths)
-        paths = TaintAnalysisService._enumerate_paths(graph, sink, sources, MAX_DEPTH, MAX_PATHS)
+        fields = TaintAnalysisService._sink_report_fields(graph, sink, entry_points, input_receivers)
 
         report = TaintReport(
             binary_id=binary_id,
             sink_function=sink,
             dangerous_function=function_name,
             containing_function=containing_function or function_name,
-            total_tainted_callers=len(tainted_callers),
-            entry_points_reaching_sink=sorted(entry_points & set(depths)),
-            input_receivers_reaching_sink=sorted(input_receivers & set(depths)),
-            tainted_callers=tainted_callers,
-            paths=paths,
+            total_tainted_callers=fields["total_tainted_callers"],
+            entry_points_reaching_sink=fields["entry_points_reaching_sink"],
+            input_receivers_reaching_sink=fields["input_receivers_reaching_sink"],
+            tainted_callers=fields["tainted_callers"],
+            paths=fields["paths"],
             max_depth=MAX_DEPTH,
         )
 
@@ -387,3 +421,140 @@ class TaintAnalysisService:
         )
 
         return report
+
+    @staticmethod
+    def _empty_finding_result(finding: dict[str, Any]) -> dict[str, Any]:
+        """Build an empty (but valid) success result for a finding.
+
+        Used when the binary has no functions, mirroring the empty-report
+        behavior of :meth:`analyze`.
+
+        Args:
+            finding: Scan finding dict with ``function_name`` and an optional
+                ``containing_function``.
+
+        Returns:
+            Result dict with zero tainted callers and ``user_impacted`` False.
+
+        """
+        function_name = str(finding.get("function_name") or "")
+        containing_function = finding.get("containing_function")
+        sink = TaintAnalysisService.resolve_sink(function_name, containing_function)
+        return {
+            "function_name": function_name,
+            "containing_function": containing_function or function_name,
+            "sink_function": sink,
+            "status": "success",
+            "user_impacted": False,
+            "total_tainted_callers": 0,
+            "entry_points_reaching_sink": [],
+            "input_receivers_reaching_sink": [],
+            "tainted_callers": [],
+            "paths": [],
+            "error": "",
+        }
+
+    @staticmethod
+    async def analyze_many(binary_id: int, findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Run taint analysis for many scan findings of one binary in one pass.
+
+        The binary's functions are loaded and its call graph is built once;
+        the backward reachability traversal runs once per *distinct* resolved
+        sink, so findings that share a sink do not repeat the expensive work.
+
+        Args:
+            binary_id: Database ID of the binary to analyze.
+            findings: Scan findings, each a dict with ``function_name`` and an
+                optional ``containing_function``.
+
+        Returns:
+            One result dict per finding, in input order. Each result carries
+            ``status`` ("success" or "error"), the resolved ``sink_function``,
+            the reachability summary (tainted callers, entry points, input
+            receivers, paths), and ``user_impacted`` — True when an entry
+            point or an input-receiving function can reach the sink. Findings
+            whose sink is not a function of the binary get ``status`` "error"
+            instead of aborting the whole batch.
+
+        """
+        from app.database.binary_repository import BinaryRepository
+
+        if not findings:
+            return []
+
+        functions = await BinaryRepository.get_functions(binary_id=binary_id)
+
+        # An empty binary has nothing to analyze: every finding gets an empty
+        # (but valid) success result, mirroring analyze().
+        if not functions:
+            logger.info("Batch taint analysis for binary {}: no functions found", binary_id)
+            return [TaintAnalysisService._empty_finding_result(finding) for finding in findings]
+
+        graph = CallGraphService.build_graph_from_functions(binary_id, functions)
+        entry_points = set(CallGraphService.find_entry_points(graph))
+        input_receivers = TaintAnalysisService.detect_input_receivers(graph, functions)
+
+        # Cache per distinct sink: either the shared traversal fields (dict)
+        # or the error message (str) when the sink is not a graph node.
+        sink_cache: dict[str, dict[str, Any] | str] = {}
+
+        results: list[dict[str, Any]] = []
+        for finding in findings:
+            function_name = str(finding.get("function_name") or "")
+            containing_function = finding.get("containing_function")
+            sink = TaintAnalysisService.resolve_sink(function_name, containing_function)
+            base = {
+                "binary_id": binary_id,
+                "function_name": function_name,
+                "containing_function": containing_function or function_name,
+                "sink_function": sink,
+            }
+
+            if sink not in sink_cache:
+                if sink not in graph.nodes:
+                    sink_cache[sink] = f"Sink function '{sink}' not found in binary {binary_id}"
+                else:
+                    sink_cache[sink] = TaintAnalysisService._sink_report_fields(
+                        graph, sink, entry_points, input_receivers
+                    )
+
+            cached = sink_cache[sink]
+            if isinstance(cached, str):
+                results.append(
+                    {
+                        **base,
+                        "status": "error",
+                        "user_impacted": False,
+                        "total_tainted_callers": 0,
+                        "entry_points_reaching_sink": [],
+                        "input_receivers_reaching_sink": [],
+                        "tainted_callers": [],
+                        "paths": [],
+                        "error": cached,
+                    }
+                )
+                continue
+
+            results.append(
+                {
+                    **base,
+                    "status": "success",
+                    "user_impacted": bool(cached["entry_points_reaching_sink"] or cached["input_receivers_reaching_sink"]),
+                    "total_tainted_callers": cached["total_tainted_callers"],
+                    "entry_points_reaching_sink": cached["entry_points_reaching_sink"],
+                    "input_receivers_reaching_sink": cached["input_receivers_reaching_sink"],
+                    "tainted_callers": cached["tainted_callers"],
+                    "paths": cached["paths"],
+                    "error": "",
+                }
+            )
+
+        impacted = sum(1 for r in results if r["user_impacted"])
+        logger.info(
+            "Batch taint analysis for binary {}: {} findings, {} user-impacted",
+            binary_id,
+            len(results),
+            impacted,
+        )
+
+        return results

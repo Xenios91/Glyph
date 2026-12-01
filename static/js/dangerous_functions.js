@@ -34,6 +34,8 @@ const llmModalRetryBtn = document.getElementById('llm-modal-retry-btn');
 
 // Taint analysis elements (context modal button + taint modal)
 const taintAnalyzeBtn = document.getElementById('taint-analyze-btn');
+// "Run Taint Analysis" batch button (scan results page)
+const taintAllBtn = document.getElementById('taint-all-btn');
 const taintModal = document.getElementById('taint-modal');
 const taintModalCloseBtn = document.getElementById('taint-modal-close-btn');
 const taintModalFunctionName = document.getElementById('taint-modal-function-name');
@@ -92,6 +94,8 @@ let llmModalOpenIndex = null;
 let taintResults = {};
 // Row indices whose taint analysis is currently in flight
 let taintPendingIndices = new Set();
+// True while the batch taint analysis request is in flight
+let taintBatchInProgress = false;
 // Row index currently open in the taint modal
 let taintModalOpenIndex = null;
 // Original row index currently open in the context modal (drives the
@@ -245,6 +249,11 @@ function setupEventListeners() {
         });
     }
 
+    // Run Taint Analysis (batch action from the scan results page)
+    if (taintAllBtn) {
+        taintAllBtn.addEventListener('click', runTaintAnalysisAll);
+    }
+
     if (taintModalCloseBtn) {
         taintModalCloseBtn.addEventListener('click', closeTaintModal);
     }
@@ -330,6 +339,27 @@ function llmRank(originalIndex) {
 }
 
 /**
+ * Taint status rank used when sorting by the Taint column.
+ *
+ * Findings whose sink is reachable from user input sort first, then analyzed
+ * findings whose sink is not user-reachable, then in-flight (pending)
+ * findings, then unanalyzed placeholders.
+ * @param {number} originalIndex - Original finding index.
+ * @returns {number}
+ */
+function taintRank(originalIndex) {
+    const entry = taintResults[originalIndex];
+    if (entry) {
+        if (entry.status === 'success') {
+            return entry.user_impacted ? 0 : 1;
+        }
+        return 2; // error
+    }
+    if (taintPendingIndices.has(originalIndex)) return 3;
+    return 4;
+}
+
+/**
  * Extract the sort key value for a finding.
  * @param {string} key - Column key from the header's data-sort attribute.
  * @param {Object} finding - Scan result object.
@@ -344,6 +374,8 @@ function getSortValue(key, finding, originalIndex) {
             return String(finding.containing_function || '').toLowerCase();
         case 'severity':
             return severityRank(finding.severity);
+        case 'taint':
+            return taintRank(originalIndex);
         case 'llm':
             return llmRank(originalIndex);
         default:
@@ -418,6 +450,7 @@ function renderResultsTable() {
         scanResultsBody.appendChild(row);
     });
     renderLlmBadges();
+    renderTaintBadges();
 
     // The table body was re-rendered, so the pagination instance's cached
     // row list is stale: re-read the rows and re-apply the current page.
@@ -443,6 +476,7 @@ function updateTargetDropdown(type) {
     scanBtn.disabled = true;
     updateLlmButtonState();
     updateViewStoredButtonState();
+    updateTaintAllButtonState();
 
     let targets;
     if (type === 'model') {
@@ -459,6 +493,7 @@ function updateTargetDropdown(type) {
         targetSelect.innerHTML = '<option value="">No targets available</option>';
         targetSelect.disabled = true;
         updateViewStoredButtonState();
+        updateTaintAllButtonState();
         return;
     }
 
@@ -479,6 +514,7 @@ function updateTargetDropdown(type) {
     targetSelect.disabled = false;
     updateLlmButtonState();
     updateViewStoredButtonState();
+    updateTaintAllButtonState();
 }
 
 /**
@@ -506,6 +542,7 @@ function updateScanButtonState() {
         scanInProgress || !targetSelect.value || hasScannedCurrentTarget();
     updateLlmButtonState();
     updateViewStoredButtonState();
+    updateTaintAllButtonState();
 }
 
 // ── Scan Execution ────────────────────────────────────────────
@@ -656,6 +693,27 @@ function displayResults(data, targetName) {
     sortState = { key: null, direction: 'asc' };
     displayOrder = results.map((_, i) => i);
 
+    // A fresh scan resets stored taint results; a restored stored report
+    // carries its previously stored taint results for pre-population.
+    taintResults = {};
+    taintPendingIndices.clear();
+    taintModalOpenIndex = null;
+    const storedTaint = Array.isArray(data.taint_results) ? data.taint_results : [];
+    storedTaint.forEach((entry) => {
+        const index = results.findIndex(
+            (r) =>
+                r.function_name === entry.function_name &&
+                r.containing_function === entry.containing_function
+        );
+        if (index === -1) return;
+        taintResults[index] = {
+            status: entry.status === 'success' ? 'success' : 'error',
+            report: entry,
+            user_impacted: entry.user_impacted === true,
+            source: 'stored',
+        };
+    });
+
     // A scan has now been performed (or a stored report restored) for this
     // target, so the Scan button must be disabled until the target changes
     // or the stored results are deleted.
@@ -667,6 +725,7 @@ function displayResults(data, targetName) {
         scanResultsContainer.classList.add('is-hidden');
         noResultsMessage.classList.remove('is-hidden');
         updateLlmButtonState();
+        updateTaintAllButtonState();
         return;
     }
 
@@ -679,6 +738,7 @@ function displayResults(data, targetName) {
     updateSortIndicators();
     renderResultsTable();
     updateLlmButtonState();
+    updateTaintAllButtonState();
 
     // Pre-populate badges from stored LLM results for this target (non-blocking)
     loadStoredLlmResults(data.model_name);
@@ -894,6 +954,7 @@ async function deleteStoredResults() {
             hideResults();
             updateLlmButtonState();
             resetTaintState();
+            updateTaintAllButtonState();
         }
         hasStoredLlmResults = false;
         updateClearLlmButtonState();
@@ -981,6 +1042,7 @@ function createResultRow(result, index) {
         <td>${escapeHtml(result.function_name)}</td>
         <td>${escapeHtml(result.containing_function)}</td>
         <td><span class="severity-badge ${severityClass}">${escapeHtml(result.severity)}</span></td>
+        <td class="taint-cell"><span class="taint-status-text taint-status-placeholder">&ndash;</span></td>
         <td class="llm-cell"><span class="llm-verdict-text llm-verdict-placeholder">&ndash;</span></td>
     `;
 
@@ -1261,6 +1323,102 @@ function renderLlmBadges() {
 
         cell.innerHTML = '';
         cell.appendChild(verdict);
+    });
+}
+
+/**
+ * Render the Taint column badges for all result rows.
+ *
+ * Each cell shows:
+ *  - a spinner while taint analysis is in flight,
+ *  - a placeholder "–" when no analysis has been run,
+ *  - an "Error" badge on failure,
+ *  - a checkbox (checked when the sink is user-reachable) plus a short
+ *    status label on success.
+ *
+ * Clicking the badge/checkbox opens the taint analysis modal for that row.
+ */
+function renderTaintBadges() {
+    if (!scanResultsBody) return;
+
+    scanResultsBody.querySelectorAll('tr[data-index]').forEach((row) => {
+        const index = Number(row.getAttribute('data-index'));
+        const cell = row.querySelector('.taint-cell');
+        if (!cell) return;
+
+        const entry = taintResults[index];
+        if (!entry) {
+            if (taintPendingIndices.has(index)) {
+                // Analysis for this finding is in flight: show a spinner so
+                // the user can see the row is being processed.
+                cell.innerHTML =
+                    '<span class="taint-status-text taint-status-pending" role="status" aria-label="Taint analysis in progress">' +
+                    '<span class="taint-spinner" aria-hidden="true"></span>Analyzing&hellip;</span>';
+            } else {
+                cell.innerHTML = '<span class="taint-status-text taint-status-placeholder">&ndash;</span>';
+            }
+            return;
+        }
+
+        const finding =
+            lastScanData && Array.isArray(lastScanData.results) ? lastScanData.results[index] : null;
+        const findingName = finding && finding.function_name ? finding.function_name : '';
+
+        if (entry.status !== 'success') {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'taint-status-text taint-status-error';
+            btn.textContent = 'Error';
+            btn.title =
+                entry.error || (entry.report && entry.report.error) || 'Taint analysis failed';
+            btn.setAttribute('aria-label', `View taint analysis error for ${findingName}`);
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openTaintModal(index);
+            });
+            cell.innerHTML = '';
+            cell.appendChild(btn);
+            return;
+        }
+
+        const impacted = entry.user_impacted === true;
+
+        const label = document.createElement('label');
+        label.className = 'taint-checkbox-label';
+        label.title = impacted
+            ? 'Taint analysis found user input can reach this sink'
+            : 'Taint analysis found no user input reaching this sink';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'taint-checkbox';
+        checkbox.checked = impacted;
+        checkbox.setAttribute(
+            'aria-label',
+            impacted
+                ? `User input can reach the sink of ${findingName}`
+                : `User input cannot reach the sink of ${findingName}`
+        );
+        checkbox.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openTaintModal(index);
+        });
+        checkbox.addEventListener('change', (e) => {
+            // State is canonical: clicking opens the modal instead of toggling.
+            e.preventDefault();
+            checkbox.checked = impacted;
+        });
+
+        const status = document.createElement('span');
+        status.className = impacted
+            ? 'taint-status-text taint-status-impacted'
+            : 'taint-status-text taint-status-safe';
+        status.textContent = impacted ? 'User-reachable' : 'Not reachable';
+
+        label.appendChild(checkbox);
+        label.appendChild(status);
+        cell.innerHTML = '';
+        cell.appendChild(label);
     });
 }
 
@@ -1642,9 +1800,11 @@ function closeLlmModal() {
 function resetTaintState() {
     taintResults = {};
     taintPendingIndices.clear();
+    taintBatchInProgress = false;
     taintModalOpenIndex = null;
     contextModalOpenIndex = null;
     updateTaintButtonState();
+    updateTaintAllButtonState();
 }
 
 /**
@@ -1677,6 +1837,7 @@ function setTaintLoading(loading) {
     } else {
         updateTaintButtonState();
     }
+    updateTaintAllButtonState();
 }
 
 /**
@@ -1734,6 +1895,128 @@ async function runTaintAnalysis(index) {
     } finally {
         taintPendingIndices.delete(index);
         setTaintLoading(false);
+        renderTaintBadges();
+    }
+}
+
+/**
+ * Update the "Run Taint Analysis" button state.
+ *
+ * The button is enabled only when a scan has completed for the currently
+ * selected target, the target type is `binary` (taint analysis requires a
+ * binaryId), and no taint analysis is in flight (single or batch).
+ */
+function updateTaintAllButtonState() {
+    if (!taintAllBtn) return;
+    const isBinaryTarget =
+        targetTypeSelect && targetTypeSelect.value === 'binary' && targetSelect && targetSelect.value;
+    const hasFindings = hasFindingsForCurrentTarget();
+    const busy = scanInProgress || taintBatchInProgress || taintPendingIndices.size > 0;
+    taintAllBtn.disabled = !isBinaryTarget || !hasFindings || busy;
+    taintAllBtn.title = isBinaryTarget ? '' : 'Taint analysis requires a binary target';
+}
+
+/**
+ * Set the batch taint button loading state (btn-text/btn-loading swap).
+ * @param {boolean} loading - Whether the batch taint analysis is in progress.
+ */
+function setTaintAllLoading(loading) {
+    if (!taintAllBtn) return;
+    const btnText = taintAllBtn.querySelector('.btn-text');
+    const btnLoading = taintAllBtn.querySelector('.btn-loading');
+    if (btnText) btnText.classList.toggle('is-hidden', loading);
+    if (btnLoading) btnLoading.classList.toggle('is-hidden', !loading);
+    if (loading) {
+        taintAllBtn.disabled = true;
+    } else {
+        updateTaintAllButtonState();
+    }
+}
+
+/**
+ * Run taint analysis for all findings of the currently displayed scan in a
+ * single batch request. The binary's call graph is built once server-side,
+ * so this is far cheaper than running the per-finding analysis repeatedly.
+ * Results are stored per row and rendered as checkboxes in the Taint column
+ * (checked when the sink is reachable from user input).
+ */
+async function runTaintAnalysisAll() {
+    if (!lastScanData || !Array.isArray(lastScanData.results) || lastScanData.results.length === 0) return;
+    if (taintBatchInProgress || taintPendingIndices.size > 0) return;
+
+    if (!targetTypeSelect || targetTypeSelect.value !== 'binary' || !targetSelect || !targetSelect.value) {
+        updateTaintAllButtonState();
+        return;
+    }
+    const binaryId = parseInt(targetSelect.value, 10);
+    if (Number.isNaN(binaryId)) return;
+
+    const results = lastScanData.results;
+    taintBatchInProgress = true;
+    setTaintAllLoading(true);
+    taintPendingIndices = new Set(results.map((_, i) => i));
+    renderTaintBadges();
+
+    try {
+        const response = await fetch('/api/v1/dangerous-functions/taint-analysis/batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                binaryId,
+                findings: results.map((r) => ({
+                    function_name: r.function_name,
+                    containing_function: r.containing_function || null,
+                })),
+            }),
+        });
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            const message =
+                (result.error && result.error.message) ||
+                (result.detail != null ? String(result.detail) : null) ||
+                `Batch taint analysis failed (${response.status})`;
+            Toast.error(message);
+            return;
+        }
+
+        const data = result.data || {};
+        const findings = Array.isArray(data.findings) ? data.findings : [];
+        findings.forEach((entry, i) => {
+            const index = results.findIndex(
+                (r) =>
+                    r.function_name === entry.function_name &&
+                    r.containing_function === entry.containing_function
+            );
+            if (index === -1) return;
+            taintResults[index] = {
+                status: entry.status === 'success' ? 'success' : 'error',
+                report: entry,
+                user_impacted: entry.user_impacted === true,
+                source: 'fresh',
+            };
+        });
+
+        const summary = data.summary || {};
+        if (summary.user_impacted_count > 0) {
+            Toast.success(
+                `Taint analysis complete: ${summary.user_impacted_count} sink(s) reachable from user input`
+            );
+        } else if (summary.succeeded > 0) {
+            Toast.success('Taint analysis complete: no sinks reachable from user input');
+        }
+        if (summary.failed > 0) {
+            Toast.error(`${summary.failed} finding(s) could not be analyzed`);
+        }
+    } catch (error) {
+        console.error('Batch taint analysis failed:', error);
+        Toast.error('Batch taint analysis request failed. Please try again.');
+    } finally {
+        taintBatchInProgress = false;
+        taintPendingIndices.clear();
+        setTaintAllLoading(false);
+        renderTaintBadges();
     }
 }
 
@@ -1771,7 +2054,10 @@ function openTaintModal(index) {
 
     const isSuccess = entry.status === 'success';
     if (taintModalErrorSection) taintModalErrorSection.classList.toggle('is-hidden', isSuccess);
-    if (!isSuccess && taintModalErrorMessage) taintModalErrorMessage.textContent = entry.error || 'Unknown error';
+    if (!isSuccess && taintModalErrorMessage) {
+        taintModalErrorMessage.textContent =
+            entry.error || (entry.report && entry.report.error) || 'Unknown error';
+    }
     if (taintRiskSection) taintRiskSection.style.display = isSuccess ? '' : 'none';
     if (taintCallersSection) taintCallersSection.style.display = isSuccess ? '' : 'none';
 

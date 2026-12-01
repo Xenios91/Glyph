@@ -51,6 +51,7 @@ glyph_venv/
 
 # Test artifacts (shared-memory SQLite files)
 file:mem_*
+tests/fixtures/binaries/build/
 
 # Project-specific
 data/

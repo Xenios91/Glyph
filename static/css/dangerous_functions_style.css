@@ -779,6 +779,120 @@
     to { transform: rotate(360deg); }
 }
 
+/* ── Taint Analysis ──────────────────────────────────────── */
+
+#taint-all-btn {
+    min-width: 190px;
+}
+
+#taint-all-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Taint verdict column */
+.taint-cell {
+    text-align: center;
+    white-space: nowrap;
+}
+
+/* Shared badge look for the taint status controls in the table cell. */
+.taint-status-text {
+    display: inline-block;
+    font-family: var(--font-code);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    padding: 0.15rem 0.5rem;
+    border-radius: 2px;
+    line-height: 1.4;
+    vertical-align: middle;
+    transition: all 0.15s ease;
+}
+
+/* Checked when taint analysis proved user input can reach the sink. */
+.taint-status-impacted {
+    background: rgba(212, 200, 122, 0.12);
+    color: var(--yellow);
+    border: 1px solid var(--yellow-dim);
+}
+
+/* Sink is not reachable from any user-controlled source. */
+.taint-status-safe {
+    background: rgba(110, 201, 122, 0.12);
+    color: var(--green);
+    border: 1px solid var(--green-dim);
+}
+
+.taint-status-error {
+    background: rgba(201, 84, 106, 0.12);
+    color: var(--red);
+    border: 1px solid var(--red-dim);
+    cursor: pointer;
+}
+
+.taint-status-error:hover {
+    background: rgba(201, 84, 106, 0.22);
+    border-color: var(--red);
+    box-shadow: 0 0 8px rgba(201, 84, 106, 0.3);
+}
+
+/* Shown while a finding's taint analysis is in flight */
+.taint-status-pending {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: rgba(168, 236, 236, 0.08);
+    color: var(--cyan);
+    border: 1px solid var(--cyan-dim);
+    cursor: default;
+}
+
+.taint-status-placeholder {
+    color: var(--text-dim);
+    border: 1px solid transparent;
+    cursor: default;
+}
+
+.taint-spinner {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border: 2px solid rgba(168, 236, 236, 0.25);
+    border-top-color: var(--cyan);
+    border-radius: 50%;
+    animation: llm-spin 0.8s linear infinite;
+}
+
+/* Checkbox + status label pair shown for successful taint analyses.
+   Clicking the checkbox opens the taint modal (state is read-only). */
+.taint-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+}
+
+.taint-checkbox {
+    width: 0.85rem;
+    height: 0.85rem;
+    margin: 0;
+    accent-color: var(--yellow);
+    cursor: pointer;
+}
+
+.taint-checkbox-label:hover .taint-status-impacted {
+    background: rgba(212, 200, 122, 0.22);
+    border-color: var(--yellow);
+    box-shadow: 0 0 8px rgba(212, 200, 122, 0.3);
+}
+
+.taint-checkbox-label:hover .taint-status-safe {
+    background: rgba(110, 201, 122, 0.22);
+    border-color: var(--green);
+    box-shadow: 0 0 8px rgba(110, 201, 122, 0.3);
+}
+
 /* Verdict pill shown in the LLM modal header when a verdict was parsed. */
 /* The pill sits in a flex column (.summary-item), so it stretches to the
    grid track width; let long text wrap instead of overflowing the box,

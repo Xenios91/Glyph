@@ -1513,3 +1513,274 @@ class TestTaintAnalysisEndpoint:
             json={"binaryId": 1, "function_name": "strcpy"},
         )
         assert response.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# POST /taint-analysis/batch tests
+# ---------------------------------------------------------------------------
+
+
+class TestTaintBatchAnalysisEndpoint:
+    """Tests for POST /taint-analysis/batch and its persistence."""
+
+    @staticmethod
+    def _make_mock_binary() -> Mock:
+        mock_binary = Mock()
+        mock_binary.id = 1
+        mock_binary.name = "test.bin"
+        mock_binary.uploaded_by = 1
+        return mock_binary
+
+    @staticmethod
+    def _make_result(
+        function_name: str = "strcpy",
+        containing_function: str = "vuln_func",
+        status: str = "success",
+        user_impacted: bool = True,
+        error: str = "",
+    ) -> dict[str, Any]:
+        """Build a flat batch result dict in the shape analyze_many returns."""
+        return {
+            "binary_id": 1,
+            "function_name": function_name,
+            "containing_function": containing_function,
+            "sink_function": containing_function,
+            "status": status,
+            "user_impacted": user_impacted,
+            "total_tainted_callers": 1 if status == "success" else 0,
+            "entry_points_reaching_sink": ["main"] if status == "success" else [],
+            "input_receivers_reaching_sink": [],
+            "tainted_callers": [],
+            "paths": [["main", containing_function]] if status == "success" else [],
+            "error": error,
+        }
+
+    def test_batch_success(self, dangerous_functions_client: Any) -> None:
+        """Test a successful batch returns per-finding results plus a summary."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        success_result = self._make_result()
+        error_result = self._make_result(
+            function_name="gets",
+            containing_function="missing_func",
+            status="error",
+            user_impacted=False,
+            error="Sink function 'missing_func' not found in binary 1",
+        )
+
+        with (
+            patch(
+                "app.api.v1.endpoints.dangerous_functions.BinaryRepository.get",
+                new_callable=AsyncMock,
+                return_value=self._make_mock_binary(),
+            ),
+            patch(
+                "app.api.v1.endpoints.dangerous_functions.TaintAnalysisService.analyze_many",
+                new_callable=AsyncMock,
+                return_value=[success_result, error_result],
+            ) as mock_analyze_many,
+            patch(
+                "app.api.v1.endpoints.dangerous_functions.ScanReportRepository"
+            ) as mock_repo,
+        ):
+            mock_repo.update_taint_results = AsyncMock(return_value=True)
+            response = dangerous_functions_client.post(
+                "/dangerous-functions/taint-analysis/batch",
+                json={
+                    "binaryId": 1,
+                    "findings": [
+                        {"function_name": "strcpy", "containing_function": "vuln_func"},
+                        {"function_name": "gets", "containing_function": "missing_func"},
+                    ],
+                },
+            )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["success"] is True
+        data = body["data"]
+        assert data["binary_id"] == 1
+        assert len(data["findings"]) == 2
+        assert data["findings"][0]["status"] == "success"
+        assert data["findings"][1]["status"] == "error"
+        assert data["summary"] == {
+            "total": 2,
+            "succeeded": 1,
+            "failed": 1,
+            "user_impacted_count": 1,
+        }
+        assert "batch taint analysis complete" in body["message"].lower()
+        assert "1/2 succeeded" in body["message"]
+        mock_analyze_many.assert_awaited_once_with(
+            binary_id=1,
+            findings=[
+                {"function_name": "strcpy", "containing_function": "vuln_func"},
+                {"function_name": "gets", "containing_function": "missing_func"},
+            ],
+        )
+        # Results are persisted on the binary's stored scan report.
+        mock_repo.update_taint_results.assert_awaited_once_with(
+            target_name="test.bin",
+            taint_results=data["findings"],
+            user_id=1,
+        )
+
+    def test_batch_binary_not_found(self, dangerous_functions_client: Any) -> None:
+        """Test batch taint analysis with a nonexistent binary returns 404."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        with patch(
+            "app.api.v1.endpoints.dangerous_functions.BinaryRepository.get",
+            new_callable=AsyncMock,
+            return_value=None,
+        ):
+            response = dangerous_functions_client.post(
+                "/dangerous-functions/taint-analysis/batch",
+                json={
+                    "binaryId": 999,
+                    "findings": [{"function_name": "strcpy"}],
+                },
+            )
+
+        assert response.status_code == 404
+        assert "not found" in response.json()["detail"].lower()
+
+    def test_batch_not_owner(self, dangerous_functions_client: Any) -> None:
+        """Test batch taint analysis on a binary owned by another user returns 403."""
+        # make_mock_user() returns a user with id=1; the binary is owned by id=2.
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        mock_binary = self._make_mock_binary()
+        mock_binary.uploaded_by = 2  # owned by a different user
+
+        with patch(
+            "app.api.v1.endpoints.dangerous_functions.BinaryRepository.get",
+            new_callable=AsyncMock,
+            return_value=mock_binary,
+        ):
+            response = dangerous_functions_client.post(
+                "/dangerous-functions/taint-analysis/batch",
+                json={
+                    "binaryId": 1,
+                    "findings": [{"function_name": "strcpy"}],
+                },
+            )
+
+        assert response.status_code == 403
+
+    def test_batch_missing_binary_id(self, dangerous_functions_client: Any) -> None:
+        """Test batch taint analysis without binaryId returns 422."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        response = dangerous_functions_client.post(
+            "/dangerous-functions/taint-analysis/batch",
+            json={"findings": [{"function_name": "strcpy"}]},
+        )
+
+        assert response.status_code == 422
+
+    def test_batch_empty_findings(self, dangerous_functions_client: Any) -> None:
+        """Test batch taint analysis with an empty findings list returns 422."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        response = dangerous_functions_client.post(
+            "/dangerous-functions/taint-analysis/batch",
+            json={"binaryId": 1, "findings": []},
+        )
+
+        assert response.status_code == 422
+
+    def test_batch_rejects_extra_fields(self, dangerous_functions_client: Any) -> None:
+        """Test batch taint analysis with an unexpected field returns 422 (extra=forbid)."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        response = dangerous_functions_client.post(
+            "/dangerous-functions/taint-analysis/batch",
+            json={
+                "binaryId": 1,
+                "findings": [{"function_name": "strcpy"}],
+                "unexpected": "x",
+            },
+        )
+
+        assert response.status_code == 422
+
+    def test_batch_persistence_failure_is_non_fatal(self, dangerous_functions_client: Any) -> None:
+        """Test that a persistence failure still returns the analysis results."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        with (
+            patch(
+                "app.api.v1.endpoints.dangerous_functions.BinaryRepository.get",
+                new_callable=AsyncMock,
+                return_value=self._make_mock_binary(),
+            ),
+            patch(
+                "app.api.v1.endpoints.dangerous_functions.TaintAnalysisService.analyze_many",
+                new_callable=AsyncMock,
+                return_value=[self._make_result()],
+            ),
+            patch(
+                "app.api.v1.endpoints.dangerous_functions.ScanReportRepository"
+            ) as mock_repo,
+        ):
+            mock_repo.update_taint_results = AsyncMock(side_effect=SQLAlchemyError("boom"))
+            response = dangerous_functions_client.post(
+                "/dangerous-functions/taint-analysis/batch",
+                json={
+                    "binaryId": 1,
+                    "findings": [{"function_name": "strcpy", "containing_function": "vuln_func"}],
+                },
+            )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["success"] is True
+        assert body["data"]["summary"]["succeeded"] == 1
+
+    def test_batch_requires_auth(self, dangerous_functions_client: Any) -> None:
+        """Test that the endpoint requires authentication (mocked dependency raises)."""
+        from fastapi import HTTPException
+
+        def raise_unauthenticated() -> None:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+
+        set_dependency_override(dangerous_functions_client, get_current_active_user, raise_unauthenticated)
+        response = dangerous_functions_client.post(
+            "/dangerous-functions/taint-analysis/batch",
+            json={
+                "binaryId": 1,
+                "findings": [{"function_name": "strcpy"}],
+            },
+        )
+        assert response.status_code == 401
+
+    def test_get_scan_results_includes_stored_taint_results(self, dangerous_functions_client: Any) -> None:
+        """Test GET /scan-results decodes the stored taint_json into taint_results."""
+        from datetime import UTC, datetime
+
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        row = Mock()
+        row.target_name = "test.bin"
+        row.total_functions_scanned = 10
+        row.total_found = 1
+        row.critical_count = 0
+        row.high_count = 1
+        row.medium_count = 0
+        row.low_count = 0
+        row.results_json = "[]"
+        row.taint_json = json.dumps([self._make_result()])
+        row.modified_at = datetime(2026, 1, 2, 12, 0, 0, tzinfo=UTC)
+
+        with patch("app.api.v1.endpoints.dangerous_functions.ScanReportRepository") as mock_repo:
+            mock_repo.get_report = AsyncMock(return_value=row)
+            response = dangerous_functions_client.get(
+                "/dangerous-functions/scan-results?target_name=test.bin"
+            )
+
+        assert response.status_code == 200
+        payload = response.json()["data"]
+        assert len(payload["taint_results"]) == 1
+        assert payload["taint_results"][0]["function_name"] == "strcpy"
+        assert payload["taint_results"][0]["user_impacted"] is True

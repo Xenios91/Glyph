@@ -495,6 +495,8 @@ class ScanReport(Base, TimestampMixin):
         medium_count: Number of Medium severity matches.
         low_count: Number of Low severity matches.
         results_json: JSON-serialized list of individual scan results.
+        taint_json: JSON-serialized list of batch taint analysis results
+            (empty list when no taint analysis has been run for this scan).
         created_at: Creation timestamp.
         modified_at: Last modification timestamp.
 
@@ -512,3 +514,4 @@ class ScanReport(Base, TimestampMixin):
     medium_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     low_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     results_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    taint_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")

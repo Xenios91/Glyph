@@ -37,6 +37,10 @@
                 <span class="btn-text">Check with LLM</span>
                 <span class="btn-loading is-hidden">Analyzing with LLM...</span>
             </button>
+            <button type="button" id="taint-all-btn" class="cyber-btn is-cyan" disabled aria-label="Run taint analysis for all findings">
+                <span class="btn-text">Run Taint Analysis</span>
+                <span class="btn-loading is-hidden">Analyzing&hellip;</span>
+            </button>
             <button type="button" class="cyber-btn is-primary back-btn" data-fallback="/" aria-label="Go back">Go Back</button>
         </div>
     </div>
@@ -104,6 +108,7 @@
                         <th scope="col" data-sort="function_name" aria-sort="none">Dangerous Function</th>
                         <th scope="col" data-sort="containing_function" aria-sort="none">Containing Function</th>
                         <th scope="col" data-sort="severity" aria-sort="none">Severity</th>
+                        <th scope="col" data-sort="taint" aria-sort="none">Taint</th>
                         <th scope="col" data-sort="llm" aria-sort="none">LLM</th>
                     </tr>
                 </thead>

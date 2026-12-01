@@ -31,6 +31,9 @@ class ScanReportRepositoryBase:
 
     model: type[Any]  # set by subclasses; the ORM class for the table
     label: str = "scan report"  # set by subclasses for log messages
+    # True when the model has a ``taint_json`` column (batch taint results);
+    # save_report resets it so a fresh scan invalidates stale taint results.
+    supports_taint_json: bool = False
 
     @classmethod
     def _ownership_clause(cls, user_id: int | None) -> ColumnElement[bool]:
@@ -107,6 +110,9 @@ class ScanReportRepositoryBase:
             row.medium_count = int(report.get("medium_count") or 0)
             row.low_count = int(report.get("low_count") or 0)
             row.results_json = results_json
+            if cls.supports_taint_json:
+                # A fresh scan invalidates any previously stored taint results.
+                row.taint_json = "[]"
             await session.commit()
             logger.info("Saved {} for target '{}'", cls.label, target_name)
         except sa_exc.SQLAlchemyError:

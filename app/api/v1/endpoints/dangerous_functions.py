@@ -95,6 +95,38 @@ class TaintAnalysisRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+class TaintBatchFinding(BaseModel):
+    """A single scan finding for batch taint analysis.
+
+    Attributes:
+        function_name: Dangerous function name from the scan finding.
+        containing_function: Function that contains the dangerous call site.
+            When it differs from ``function_name`` it is used as the taint
+            sink; otherwise ``function_name`` itself is the sink.
+
+    """
+
+    function_name: str
+    containing_function: str | None = None
+
+    model_config = {"extra": "forbid"}
+
+
+class TaintBatchAnalysisRequest(BaseModel):
+    """Request schema for batch taint analysis of scan findings.
+
+    Attributes:
+        binaryId: Database ID of the binary the findings belong to.
+        findings: Scan findings to analyze (one per results-table row).
+
+    """
+
+    binaryId: int
+    findings: list[TaintBatchFinding] = Field(min_length=1, max_length=1000)
+
+    model_config = {"extra": "forbid"}
+
+
 class ScanResultDict(BaseModel):
     """Single scan result for API response.
 
@@ -147,6 +179,7 @@ class ScanReportResponse(BaseModel):
     medium_count: int
     low_count: int
     results: list[ScanResultDict] = []
+    taint_results: list[dict[str, Any]] = []
 
 
 class LLMAnalysisRequest(BaseModel):
@@ -467,6 +500,86 @@ async def run_taint_analysis(
     )
 
 
+@router.post(
+    "/taint-analysis/batch",
+    summary="Run taint analysis for all findings of a scanned binary",
+    description=(
+        "Runs a single batch taint analysis pass over many scan findings of one "
+        "binary. The binary's call graph is built once and the backward "
+        "reachability traversal runs once per distinct sink, so findings that "
+        "share a sink do not repeat the work. Each finding result carries a "
+        "`user_impacted` flag: true when an entry point or an input-receiving "
+        "function can reach the sink. Findings whose sink is not a function of "
+        "the binary are reported with status 'error' instead of failing the "
+        "whole batch."
+    ),
+)
+async def run_taint_analysis_batch(
+    request: Request,
+    body: TaintBatchAnalysisRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+) -> SuccessResponse[Any]:
+    """Run taint analysis for many scan findings of one binary.
+
+    Args:
+        request: FastAPI request object.
+        body: Batch taint analysis request with binaryId and findings.
+        current_user: Authenticated user.
+
+    Returns:
+        Success response with one result per finding plus a summary.
+
+    Raises:
+        HTTPException: If the binary does not exist (404) or the user does
+            not own the binary (403).
+
+    """
+    binary = await BinaryRepository.get(binary_id=body.binaryId)
+    if binary is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Binary {body.binaryId} not found",
+        )
+
+    assert_binary_owned(binary, current_user)
+
+    findings = [f.model_dump() for f in body.findings]
+    results = await TaintAnalysisService.analyze_many(binary_id=body.binaryId, findings=findings)
+
+    succeeded = sum(1 for r in results if r["status"] == "success")
+    failed = len(results) - succeeded
+    user_impacted = sum(1 for r in results if r["user_impacted"])
+
+    # Persist the batch results on the target's stored scan report so the
+    # checkboxes survive a page reload. A persistence failure must not fail
+    # the analysis itself (same policy as scan report persistence).
+    try:
+        await ScanReportRepository.update_taint_results(
+            target_name=binary.name,
+            taint_results=results,
+            user_id=binary.uploaded_by,
+        )
+    except Exception:
+        logger.exception("Failed to persist taint results for binary {}", body.binaryId)
+
+    return create_success_response(
+        data={
+            "binary_id": body.binaryId,
+            "findings": results,
+            "summary": {
+                "total": len(results),
+                "succeeded": succeeded,
+                "failed": failed,
+                "user_impacted_count": user_impacted,
+            },
+        },
+        message=(
+            f"Batch taint analysis complete: {succeeded}/{len(results)} succeeded, "
+            f"{user_impacted} sink(s) reachable from user input"
+        ),
+    )
+
+
 @router.get(
     "/scan-results",
     summary="Retrieve the last stored scan report for a target",
@@ -506,6 +619,15 @@ async def get_scan_results(
         logger.exception("Failed to decode stored scan results for target '{}'", target_name)
         results = []
 
+    taint_results: list[dict[str, Any]] = []
+    raw_taint = getattr(row, "taint_json", None)
+    if raw_taint:
+        try:
+            taint_results = json.loads(raw_taint)
+        except (json.JSONDecodeError, TypeError):
+            logger.exception("Failed to decode stored taint results for target '{}'", target_name)
+            taint_results = []
+
     return create_success_response(
         data={
             "model_name": row.target_name,
@@ -516,6 +638,7 @@ async def get_scan_results(
             "medium_count": row.medium_count,
             "low_count": row.low_count,
             "results": results,
+            "taint_results": taint_results,
             "modified_at": row.modified_at.isoformat(),
         },
         message=f"Stored scan results retrieved for '{target_name}'",

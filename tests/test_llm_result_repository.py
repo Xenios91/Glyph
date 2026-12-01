@@ -431,3 +431,109 @@ class TestScanReportRepository:
 
         assert await ScanReportRepository.get_report("target_a") is None
         assert len(await LLMResultRepository.get_for_target("target_a")) == 1
+
+    async def test_update_taint_results_roundtrip(
+        self,
+        fresh_intelligence_tables: Any,
+    ) -> None:
+        """Taint results are stored as JSON and read back intact."""
+        await ScanReportRepository.save_report(_make_scan_report("taint_model"))
+
+        taint_results = [
+            {
+                "binary_id": 1,
+                "function_name": "strcpy",
+                "containing_function": "main",
+                "sink_function": "main",
+                "status": "success",
+                "user_impacted": True,
+                "total_tainted_callers": 1,
+                "entry_points_reaching_sink": ["main"],
+                "input_receivers_reaching_sink": [],
+                "tainted_callers": [],
+                "paths": [["main"]],
+                "error": "",
+            }
+        ]
+        updated = await ScanReportRepository.update_taint_results(
+            target_name="taint_model",
+            taint_results=taint_results,
+        )
+
+        assert updated is True
+        row = await ScanReportRepository.get_report("taint_model")
+        assert row is not None
+        assert json.loads(row.taint_json) == taint_results
+
+    async def test_update_taint_results_no_report_returns_false(
+        self,
+        fresh_intelligence_tables: Any,
+    ) -> None:
+        """Updating a target without a stored report is a no-op (False)."""
+        updated = await ScanReportRepository.update_taint_results(
+            target_name="missing",
+            taint_results=[{"function_name": "strcpy"}],
+        )
+        assert updated is False
+
+    async def test_update_taint_results_scoped_by_owner(
+        self,
+        fresh_intelligence_tables: Any,
+    ) -> None:
+        """A user can only store taint results on their own report."""
+        await ScanReportRepository.save_report(_make_scan_report("owned_model"), user_id=1)
+
+        other = await ScanReportRepository.update_taint_results(
+            target_name="owned_model",
+            taint_results=[{"function_name": "strcpy"}],
+            user_id=2,
+        )
+        assert other is False
+
+        own = await ScanReportRepository.update_taint_results(
+            target_name="owned_model",
+            taint_results=[{"function_name": "strcpy"}],
+            user_id=1,
+        )
+        assert own is True
+
+    async def test_update_taint_results_does_not_touch_scan_fields(
+        self,
+        fresh_intelligence_tables: Any,
+    ) -> None:
+        """Storing taint results leaves the scan report fields untouched."""
+        await ScanReportRepository.save_report(_make_scan_report("scan_model"))
+
+        await ScanReportRepository.update_taint_results(
+            target_name="scan_model",
+            taint_results=[{"function_name": "strcpy", "user_impacted": True}],
+        )
+
+        row = await ScanReportRepository.get_report("scan_model")
+        assert row is not None
+        assert row.total_found == 1
+        assert row.high_count == 1
+        results = json.loads(row.results_json)
+        assert len(results) == 1
+        assert results[0]["function_name"] == "strcpy"
+
+    async def test_save_report_resets_taint_json(
+        self,
+        fresh_intelligence_tables: Any,
+    ) -> None:
+        """A fresh scan invalidates previously stored taint results."""
+        await ScanReportRepository.save_report(_make_scan_report("reset_model"))
+        await ScanReportRepository.update_taint_results(
+            target_name="reset_model",
+            taint_results=[{"function_name": "strcpy", "user_impacted": True}],
+        )
+        row = await ScanReportRepository.get_report("reset_model")
+        assert row is not None
+        assert json.loads(row.taint_json) == [
+            {"function_name": "strcpy", "user_impacted": True}
+        ]
+
+        await ScanReportRepository.save_report(_make_scan_report("reset_model"))
+        row = await ScanReportRepository.get_report("reset_model")
+        assert row is not None
+        assert row.taint_json == "[]"
