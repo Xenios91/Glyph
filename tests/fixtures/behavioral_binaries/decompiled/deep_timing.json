@@ -1,0 +1,10 @@
+[
+  {"functionName": "main", "lowAddress": "0x401000",
+   "tokenList": ["int", "main()", "{", "env_probe();", "return", "0;", "}"]},
+  {"functionName": "env_probe", "lowAddress": "0x401030",
+   "tokenList": ["void", "env_probe()", "{", "time_check();", "}"]},
+  {"functionName": "time_check", "lowAddress": "0x401060",
+   "tokenList": ["void", "time_check()", "{", "measure();", "}"]},
+  {"functionName": "measure", "lowAddress": "0x401090",
+   "tokenList": ["int", "measure()", "{", "DWORD", "t0", "=", "GetTickCount();", "if", "(GetTickCount()", "-", "t0", ">", "100)", "return", "1;", "return", "0;", "}"]}
+]

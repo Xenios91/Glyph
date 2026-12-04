@@ -23,7 +23,12 @@ Pattern semantics per detection method:
 from dataclasses import dataclass
 from typing import Final, Literal
 
-Severity = Literal["Critical", "High", "Medium", "Low"]
+from app.services.scan_catalog_base import (
+    Severity,
+    build_category_index,
+    get_severity_order,
+)
+
 DetectionMethod = Literal["api_call", "string_pattern", "code_heuristic", "import_check"]
 
 
@@ -531,9 +536,7 @@ for _entry in _ALL_ENTRIES:
     SIGNATURE_LOOKUP.setdefault(_entry.signature_id.lower(), _entry)
 
 # Category -> list of entries
-CATEGORY_INDEX: Final[dict[str, list[BehavioralSignatureEntry]]] = {}
-for _entry in _ALL_ENTRIES:
-    CATEGORY_INDEX.setdefault(_entry.category, []).append(_entry)
+CATEGORY_INDEX: Final[dict[str, list[BehavioralSignatureEntry]]] = build_category_index(_ALL_ENTRIES)
 
 
 def get_entry(signature_id_or_name: str) -> BehavioralSignatureEntry | None:
@@ -583,28 +586,3 @@ def get_entries_by_category(category: str) -> list[BehavioralSignatureEntry]:
 
     """
     return CATEGORY_INDEX.get(category, [])
-
-
-# Numeric sort order for severity levels (lower = more severe). Shared by
-# get_severity_order so the mapping is allocated once at import, not per call.
-_SEVERITY_ORDER: Final[dict[str, int]] = {
-    "Critical": 0,
-    "High": 1,
-    "Medium": 2,
-    "Low": 3,
-}
-
-
-def get_severity_order(severity: Severity) -> int:
-    """Return numeric sort order for a severity level.
-
-    Lower numbers indicate higher severity.
-
-    Args:
-        severity: The severity level string.
-
-    Returns:
-        Integer sort order (Critical=0, High=1, Medium=2, Low=3).
-
-    """
-    return _SEVERITY_ORDER.get(severity, 99)

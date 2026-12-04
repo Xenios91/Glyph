@@ -1,0 +1,10 @@
+[
+  {"functionName": "main", "lowAddress": "0x401000",
+   "tokenList": ["int", "main()", "{", "inject_stage();", "return", "0;", "}"]},
+  {"functionName": "inject_stage", "lowAddress": "0x401030",
+   "tokenList": ["void", "inject_stage()", "{", "bind_remote();", "}"]},
+  {"functionName": "bind_remote", "lowAddress": "0x401060",
+   "tokenList": ["void", "bind_remote()", "{", "spawn_thread();", "}"]},
+  {"functionName": "spawn_thread", "lowAddress": "0x401090",
+   "tokenList": ["void", "spawn_thread()", "{", "void", "(*start)(LPVOID)", "=", "CreateRemoteThread;", "start(hThread,", "attr,", "0,", "0,", "NULL,", "NULL,", "NULL);", "}"]}
+]

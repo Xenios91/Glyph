@@ -35,10 +35,13 @@ from app.services.decompiled_code import (
     MAX_EVIDENCE_STATEMENTS,
     _dedupe_cap,
     _extract_string_literals,
+    _extract_tokens,
+    _is_outside_string_literal,
     _normalize_code_text,
     _split_statements,
     _truncate_statement,
 )
+from app.services.scan_catalog_base import severity_counts
 from app.utils.common import format_full_function_code
 
 
@@ -177,11 +180,8 @@ def _match_api_call(compiled: _CompiledSignature, code_text: str) -> bool:
     for ptr_pattern in compiled.api_ptr_patterns:
         for m in ptr_pattern.finditer(code_text):
             # Only consider this a match if it looks like an assignment or
-            # address-of and NOT inside a quoted string (basic heuristic:
-            # count quotes before the match).
-            preceding_text = code_text[: m.start()]
-            quote_count = preceding_text.count('"') - preceding_text.count('\\"')
-            if quote_count % 2 == 0:  # Even quotes means we're outside a string
+            # address-of and NOT inside a quoted string.
+            if _is_outside_string_literal(code_text, m.start()):
                 return True
 
     return False
@@ -245,9 +245,7 @@ def _evidence_for_api_call(statements: list[str], compiled: _CompiledSignature) 
                 m = p.search(stmt)
                 if m is None:
                     continue
-                preceding_text = stmt[: m.start()]
-                quote_count = preceding_text.count('"') - preceding_text.count('\\"')
-                if quote_count % 2 == 0:
+                if _is_outside_string_literal(stmt, m.start()):
                     matching.append(_truncate_statement(stmt))
                     break
 
@@ -330,30 +328,6 @@ def _extract_evidence(
     return []
 
 
-def _extract_tokens(func_info: dict[str, Any]) -> list[str]:
-    """Extract the decompiled token list from a function dict.
-
-    Supports both the ``tokenList`` key (a list of tokens, as produced by
-    ``binary_function_to_dict`` and model/pipeline function rows) and the
-    legacy ``tokens`` key (a whitespace-separated code string, as stored in
-    prediction payloads).
-
-    Args:
-        func_info: A function dictionary.
-
-    Returns:
-        The token list, or an empty list when the function has no code.
-
-    """
-    tokens = func_info.get("tokenList")
-    if isinstance(tokens, (list, tuple)):
-        return [str(t) for t in tokens]
-    tokens_text = func_info.get("tokens")
-    if isinstance(tokens_text, str) and tokens_text.strip():
-        return tokens_text.split()
-    return []
-
-
 def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[BehavioralScanResult]:
     """Scan function bodies for malware-associated behaviors.
 
@@ -391,6 +365,10 @@ def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[BehavioralSca
         for compiled in _COMPILED_SIGNATURES:
             entry = compiled.entry
             if entry.detection_method == "api_call":
+                # Skip if the containing function IS the matched API itself
+                # (mirrors the dangerous-function scanner's self-name skip).
+                if any(func_name.lower() == pattern.lower() for pattern in entry.patterns):
+                    continue
                 found = _match_api_call(compiled, code_text)
             elif entry.detection_method == "string_pattern":
                 found = _match_string_pattern(compiled, literals)
@@ -484,18 +462,15 @@ def generate_report(
     if scan_results is None:
         scan_results = scan_functions(functions)
 
-    critical = sum(1 for r in scan_results if r.severity == "Critical")
-    high = sum(1 for r in scan_results if r.severity == "High")
-    medium = sum(1 for r in scan_results if r.severity == "Medium")
-    low = sum(1 for r in scan_results if r.severity == "Low")
+    counts = severity_counts(r.severity for r in scan_results)
 
     return BehavioralScanReport(
         model_name=model_name,
         total_functions_scanned=len(functions),
         total_found=len(scan_results),
-        critical_count=critical,
-        high_count=high,
-        medium_count=medium,
-        low_count=low,
+        critical_count=counts["Critical"],
+        high_count=counts["High"],
+        medium_count=counts["Medium"],
+        low_count=counts["Low"],
         results=scan_results,
     )

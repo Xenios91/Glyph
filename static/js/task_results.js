@@ -606,16 +606,4 @@
         return severity.toLowerCase();
     }
 
-    /**
-     * Escape HTML entities
-     * @param {string} str
-     * @returns {string}
-     */
-    function escapeHtml(str) {
-        if (!str) return '';
-        var div = document.createElement('div');
-        div.appendChild(document.createTextNode(str));
-        return div.innerHTML;
-    }
-
 })();

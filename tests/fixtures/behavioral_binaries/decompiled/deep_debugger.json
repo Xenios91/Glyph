@@ -1,0 +1,10 @@
+[
+  {"functionName": "main", "lowAddress": "0x401000",
+   "tokenList": ["int", "main()", "{", "env_probe();", "return", "0;", "}"]},
+  {"functionName": "env_probe", "lowAddress": "0x401030",
+   "tokenList": ["void", "env_probe()", "{", "flag_check();", "}"]},
+  {"functionName": "flag_check", "lowAddress": "0x401060",
+   "tokenList": ["void", "flag_check()", "{", "is_debugged();", "}"]},
+  {"functionName": "is_debugged", "lowAddress": "0x401090",
+   "tokenList": ["int", "is_debugged()", "{", "return", "IsDebuggerPresent();", "}"]}
+]

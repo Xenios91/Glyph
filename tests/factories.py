@@ -323,3 +323,82 @@ def make_mock_task_result(
     mock.status = status
     mock.result = result or {}
     return mock
+
+
+def make_mock_function(
+    name: str,
+    entrypoint: str = "0x401000",
+    tokens: str = "",
+    owner_id: int = 1,
+) -> Mock:
+    """Create a mock Function ORM object.
+
+    Shared by the dangerous-function and behavioral-scan endpoint tests, which
+    both drive the scan endpoint with mock function rows.
+
+    Args:
+        name: Function name.
+        entrypoint: Memory address string.
+        tokens: Whitespace-separated token string.
+        owner_id: Owning user ID. Deny-by-default means unowned rows are
+            inaccessible, so the owner defaults to the caller (id 1).
+
+    Returns:
+        A Mock with function attributes pre-configured.
+
+    """
+    func = Mock()
+    func.function_name = name
+    func.entrypoint = entrypoint
+    func.tokens = tokens
+    func.user_id = owner_id
+    return func
+
+
+def make_mock_model(
+    name: str,
+    owner_id: int = 1,
+) -> Mock:
+    """Create a mock Model ORM object.
+
+    Shared by the dangerous-function and behavioral-scan endpoint tests.
+
+    Args:
+        name: Model name.
+        owner_id: Owning user ID.
+
+    Returns:
+        A Mock with model attributes pre-configured.
+
+    """
+    model = Mock()
+    model.model_name = name
+    model.user_id = owner_id
+    return model
+
+
+def make_mock_binary_function(
+    name: str,
+    entrypoint: str = "0x401000",
+    raw_code: str = "",
+) -> Mock:
+    """Create a mock BinaryFunction ORM object.
+
+    Shared by the scan endpoint tests that scan by binary id. The
+    ``raw_code`` string is what ``binary_function_to_dict`` splits into the
+    ``tokenList`` the scanners consume.
+
+    Args:
+        name: Function name.
+        entrypoint: Memory address string.
+        raw_code: Raw decompiled code string.
+
+    Returns:
+        A Mock with binary-function attributes pre-configured.
+
+    """
+    bf = Mock()
+    bf.function_name = name
+    bf.entrypoint = entrypoint
+    bf.raw_code = raw_code
+    return bf

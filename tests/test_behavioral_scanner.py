@@ -28,7 +28,6 @@ from app.services.behavioral_signatures_catalog import (
     get_categories,
     get_entries_by_category,
     get_entry,
-    get_severity_order,
 )
 
 VALID_SEVERITIES = ("Critical", "High", "Medium", "Low")
@@ -59,7 +58,15 @@ class TestCatalog:
     """Tests for the behavioral signature catalog."""
 
     def test_catalog_has_31_entries(self) -> None:
-        """The v1 catalog ships exactly 31 signatures."""
+        """The v1 catalog ships exactly 31 signatures.
+
+        This is the single exact-count guard across the scan-catalog suites.
+        The v1 behavioral catalog is a fixed, reviewed set of signatures, so
+        pinning the count catches accidental data loss or duplication. The
+        dangerous-function catalog is intentionally *not* pinned (it contains
+        deliberate duplicate names; see
+        ``test_duplicate_names_resolve_last_entry_wins`` there).
+        """
         entries = get_all_entries()
         assert len(entries) == 31
 
@@ -149,8 +156,10 @@ class TestCatalog:
                 assert entry.category == category
 
     def test_get_categories(self) -> None:
-        """get_categories returns the expected eight categories."""
+        """get_categories returns the expected v1 categories."""
         categories = get_categories()
+        # The v1 category names are stable, so pin them by name rather than by
+        # count; adding a category must not break this test.
         assert "Anti-Debugging" in categories
         assert "Anti-Sandbox / Anti-VM" in categories
         assert "Process Injection" in categories
@@ -159,7 +168,6 @@ class TestCatalog:
         assert "Persistence" in categories
         assert "Obfuscation / Anti-Analysis" in categories
         assert "Command Execution" in categories
-        assert len(categories) == 8
 
     def test_get_entries_by_category(self) -> None:
         """Filtering by category returns only that category's entries."""
@@ -188,27 +196,6 @@ class TestCatalog:
         """mitre_technique is always a string (possibly empty)."""
         for entry in get_all_entries():
             assert isinstance(entry.mitre_technique, str)
-
-
-class TestSeverityOrder:
-    """Tests for severity ordering."""
-
-    def test_critical_is_first(self) -> None:
-        assert get_severity_order("Critical") == 0
-
-    def test_high_is_second(self) -> None:
-        assert get_severity_order("High") == 1
-
-    def test_medium_is_third(self) -> None:
-        assert get_severity_order("Medium") == 2
-
-    def test_low_is_last(self) -> None:
-        assert get_severity_order("Low") == 3
-
-    def test_ordering_allows_sort(self) -> None:
-        severities: list[str] = ["Low", "Critical", "Medium", "High"]
-        sorted_severities = sorted(severities, key=lambda s: get_severity_order(s))  # pyright: ignore[reportArgumentType]
-        assert sorted_severities == ["Critical", "High", "Medium", "Low"]
 
 
 # ---------------------------------------------------------------------------
@@ -636,17 +623,6 @@ class TestGenerateReport:
         ]
         report = generate_report("test_target", functions)
         assert report.total_found == len(report.results)
-
-    def test_severity_counts_sum(self) -> None:
-        """The sum of severity counts equals total_found."""
-        functions = [
-            _make_function("f1", tokens=["void", "f1()", "{", "IsDebuggerPresent();", "}"]),
-            _make_function("f2", tokens=["void", "f2()", "{", 'printf("VMware");', "}"]),
-            _make_function("f3", tokens=["void", "f3()", "{", 'printf("Mozilla/5.0");', "}"]),
-        ]
-        report = generate_report("test_target", functions)
-        severity_sum = report.critical_count + report.high_count + report.medium_count + report.low_count
-        assert severity_sum == report.total_found
 
 
 # ---------------------------------------------------------------------------

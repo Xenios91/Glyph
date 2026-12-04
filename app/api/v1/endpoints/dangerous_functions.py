@@ -15,7 +15,12 @@ from fastapi.responses import StreamingResponse
 from loguru import logger
 from pydantic import BaseModel, Field
 
-from app.api.v1.endpoints.scan_targets import resolve_scan_target
+from app.api.v1.endpoints.scan_endpoint_base import (
+    available_models_endpoint,
+    delete_scan_results_endpoint,
+    get_scan_results_endpoint,
+    scan_endpoint,
+)
 from app.auth.dependencies import assert_binary_owned, get_current_active_user
 from app.core.rate_limiter import LLM_ANALYSIS_LIMIT, limiter
 from app.database.binary_repository import BinaryRepository
@@ -26,11 +31,7 @@ from app.database.model_repository import ModelRepository
 from app.database.models import LLMAnalysisResult, User
 from app.database.prediction_repository import PredictionRepository
 from app.database.scan_report_repository import ScanReportRepository
-from app.services.dangerous_function_scanner import (
-    ScanReport,
-    ScanResult,
-    generate_report,
-)
+from app.services.dangerous_function_scanner import generate_report
 from app.services.dangerous_functions_catalog import (
     get_all_entries,
     get_categories,
@@ -196,6 +197,8 @@ class LLMAnalysisRequest(BaseModel):
     save: bool = True
     findings: list[ScanResultDict] = Field(min_length=1, max_length=1000)
 
+    model_config = {"extra": "forbid"}
+
 
 class CatalogEntryDict(BaseModel):
     """Catalog entry for API response.
@@ -223,51 +226,30 @@ class CatalogEntryDict(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _scan_result_to_dict(result: ScanResult) -> ScanResultDict:
-    """Convert a ScanResult dataclass to a ScanResultDict model.
+def _decode_taint_results(row: Any, target_name: str) -> list[dict[str, Any]]:
+    """Decode the stored taint results from a report row.
+
+    Only dangerous-function scan reports carry taint results; the behavioral
+    scan variant has none. The raw JSON is decoded defensively so a corrupt
+    payload yields an empty list rather than failing the request.
 
     Args:
-        result: Scan result from the scanner service.
+        row: Stored report row (may or may not have a ``taint_json`` column).
+        target_name: Target name, used only for log context.
 
     Returns:
-        ScanResultDict suitable for JSON serialization.
+        Decoded taint results, or an empty list when none are stored.
 
     """
-    return ScanResultDict(
-        function_name=result.function_name,
-        containing_function=result.containing_function,
-        entrypoint=result.entrypoint,
-        category=result.category,
-        severity=result.severity,
-        cwe=result.cwe,
-        description=result.description,
-        safe_alternative=result.safe_alternative,
-        usage_context=result.usage_context,
-        containing_function_code=result.containing_function_code,
-    )
-
-
-def _scan_report_to_dict(report: ScanReport) -> ScanReportResponse:
-    """Convert a ScanReport dataclass to a ScanReportResponse model.
-
-    Args:
-        report: Scan report from the scanner service.
-
-    Returns:
-        ScanReportResponse suitable for JSON serialization.
-
-    """
-    results = [_scan_result_to_dict(r) for r in report.results]
-    return ScanReportResponse(
-        model_name=report.model_name,
-        total_functions_scanned=report.total_functions_scanned,
-        total_found=report.total_found,
-        critical_count=report.critical_count,
-        high_count=report.high_count,
-        medium_count=report.medium_count,
-        low_count=report.low_count,
-        results=results,
-    )
+    taint_results: list[dict[str, Any]] = []
+    raw_taint = getattr(row, "taint_json", None)
+    if raw_taint:
+        try:
+            taint_results = json.loads(raw_taint)
+        except (json.JSONDecodeError, TypeError):
+            logger.exception("Failed to decode stored taint results for target '{}'", target_name)
+            taint_results = []
+    return taint_results
 
 
 # ---------------------------------------------------------------------------
@@ -358,18 +340,10 @@ async def get_available_models(
         Success response with lists of model names and prediction task names.
 
     """
-    # Scope to targets the current user may access (own + legacy/unowned).
-    models = await ModelRepository.get_models_list_for_user(current_user.id)
-    # Fetch only the task names the user may access; this avoids loading and
-    # deserializing every prediction's functions_data BLOB.
-    task_names: list[str] = sorted(await PredictionRepository.get_task_names_for_user(current_user.id))
-
-    return create_success_response(
-        data={
-            "models": models,
-            "prediction_tasks": task_names,
-        },
-        message="Available targets retrieved",
+    return await available_models_endpoint(
+        current_user=current_user,
+        model_repository=ModelRepository,
+        prediction_repository=PredictionRepository,
     )
 
 
@@ -398,37 +372,19 @@ async def scan_dangerous_functions(
             or if the specified target does not exist.
 
     """
-    target = await resolve_scan_target(
-        model_name=body.modelName,
-        task_name=body.taskName,
-        binary_id=body.binaryId,
+    return await scan_endpoint(
+        body=body,
         current_user=current_user,
+        generate_report=generate_report,
+        report_model=ScanReportResponse,
+        result_model=ScanResultDict,
+        report_repository=ScanReportRepository,
         model_repository=ModelRepository,
         prediction_repository=PredictionRepository,
         function_repository=FunctionRepository,
         binary_repository=BinaryRepository,
+        noun="dangerous functions",
     )
-    target_name = target.target_name
-    functions_data = target.functions_data
-    report_owner_id = target.report_owner_id
-
-    # Perform scan (empty function lists produce an empty report)
-    report = generate_report(target_name, functions_data)
-    report_dict = _scan_report_to_dict(report).model_dump()
-
-    # Persist the report so it can be restored when the target is re-selected.
-    # A persistence failure must not fail the scan itself.
-    try:
-        await ScanReportRepository.save_report(report_dict, user_id=report_owner_id)
-    except Exception:
-        logger.exception("Failed to persist scan report for target '{}'", target_name)
-
-    message = (
-        f"No functions found for '{target_name}'"
-        if not functions_data
-        else f"Scan complete: {report.total_found} dangerous functions found"
-    )
-    return create_success_response(data=report_dict, message=message)
 
 
 @router.post(
@@ -606,42 +562,12 @@ async def get_scan_results(
         when nothing has been saved yet for the target.
 
     """
-    row = await ScanReportRepository.get_report(target_name, current_user.id)
-    if row is None:
-        return create_success_response(
-            data=None,
-            message=f"No stored scan results for '{target_name}'",
-        )
-
-    try:
-        results = json.loads(row.results_json) if row.results_json else []
-    except (json.JSONDecodeError, TypeError):
-        logger.exception("Failed to decode stored scan results for target '{}'", target_name)
-        results = []
-
-    taint_results: list[dict[str, Any]] = []
-    raw_taint = getattr(row, "taint_json", None)
-    if raw_taint:
-        try:
-            taint_results = json.loads(raw_taint)
-        except (json.JSONDecodeError, TypeError):
-            logger.exception("Failed to decode stored taint results for target '{}'", target_name)
-            taint_results = []
-
-    return create_success_response(
-        data={
-            "model_name": row.target_name,
-            "total_functions_scanned": row.total_functions_scanned,
-            "total_found": row.total_found,
-            "critical_count": row.critical_count,
-            "high_count": row.high_count,
-            "medium_count": row.medium_count,
-            "low_count": row.low_count,
-            "results": results,
-            "taint_results": taint_results,
-            "modified_at": row.modified_at.isoformat(),
-        },
-        message=f"Stored scan results retrieved for '{target_name}'",
+    return await get_scan_results_endpoint(
+        target_name=target_name,
+        current_user=current_user,
+        report_repository=ScanReportRepository,
+        results_noun="scan results",
+        taint_decoder=_decode_taint_results,
     )
 
 
@@ -676,15 +602,12 @@ async def delete_scan_results(
         Success response confirming deletion (or that nothing was stored).
 
     """
-    report_deleted = await ScanReportRepository.delete_for_target(target_name, current_user.id)
-    llm_deleted = await LLMResultRepository.delete_for_target(target_name, current_user.id)
-
-    if not report_deleted and not llm_deleted:
-        return create_success_response(data="not_found", message=f"No stored scan results for '{target_name}'")
-
-    return create_success_response(
-        data="deleted",
-        message=f"Stored scan results and LLM results deleted for '{target_name}'",
+    return await delete_scan_results_endpoint(
+        target_name=target_name,
+        current_user=current_user,
+        report_repository=ScanReportRepository,
+        results_noun="scan results",
+        llm_repository=LLMResultRepository,
     )
 
 

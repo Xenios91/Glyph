@@ -17,14 +17,18 @@ The catalog ([`app/services/dangerous_functions_catalog.py`](../app/services/dan
 
 | Category | Examples |
 |----------|----------|
-| Memory Manipulation | `VirtualAllocEx`, `WriteProcessMemory`, `HeapCreate` |
-| Buffer Overflow | `strcpy`, `strcat`, `sprintf`, `gets`, `scanf` |
-| Integer Overflow | `atoi`, `strtol`, `wcstol` |
-| Race Conditions | `tmpfile`, `tempnam`, `mktemp` |
-| Cryptographic Weakness | `MD5_Init`, `SHA1_Update`, `RC4_setkey` |
-| Information Disclosure | `getenv`, `system`, `popen` |
-| Privilege Escalation | `SetTokenInformation`, `AdjustTokenPrivileges` |
-| Code Injection | `eval`, `exec`, `WScript.Shell` |
+| Buffer Overflow | `gets`, `strcpy`, `strcat`, `sprintf`, `vsprintf` |
+| Command Injection | `system`, `popen`, `exec`, `execvp`, `execl` |
+| Command Invocation | `execlp` |
+| Cryptographic Weakness | `MD5_Init`, `MD5_Update`, `MD5_Final`, `SHA1_Init`, `DES_set_key` |
+| Format String | `printf`, `fprintf`, `sprintf`, `snprintf`, `syslog` |
+| Information Leak | `getenv`, `getpwuid`, `getlogin`, `getpid`, `gethostname` |
+| Integer Overflow | `atoi`, `atol`, `atoll`, `atof`, `strtoul` |
+| Memory Corruption | `memalign`, `realloc`, `free`, `memcpy`, `memmove` |
+| Network Security | `bind`, `listen`, `accept` |
+| Path Traversal | `chdir`, `chmod`, `chown`, `rename`, `unlink` |
+| Race Condition | `tmpnam`, `tempnam`, `mktemp` |
+| Thread Safety | `strtok`, `gmtime`, `localtime`, `ctime`, `asctime` |
 
 Each catalog entry includes:
 
@@ -150,7 +154,7 @@ The LLM endpoint is configured on the **Profile** page (LLM tab, with a one-clic
 | `api_path` | `/v1/chat/completions` | Path of the chat completions endpoint |
 | `model` | `llama3` | Model name sent in each request |
 | `api_key` | *(empty)* | Sent as `Authorization: Bearer <key>` |
-| `timeout_seconds` | `900.0` | Per-request timeout (settings minimum is 60; the `/save` endpoint validates 5–600) |
+| `timeout_seconds` | `600.0` | Per-request timeout (settings minimum is 60; the `/save` endpoint validates 5–600) |
 | `temperature` | `0.1` | Sampling temperature, 0.0-2.0 |
 | `max_tokens` | *(none)* | Maximum tokens to generate per completion |
 | `max_concurrent` | `5` | Maximum parallel analysis requests, 1-20 |
@@ -504,9 +508,9 @@ curl -X POST http://localhost:8000/api/v1/tasks/execute \
 - **LLM Result Repository**: [`app/database/llm_result_repository.py`](../app/database/llm_result_repository.py)
 - **LLM Configuration**: [`LLMConfig`](../app/config/settings.py) — OpenAI-compatible endpoint settings (the `llm` block in `config.yml`)
 - **Key Classes**:
-  - [`ScanResult`](../app/services/dangerous_function_scanner.py:24) — Individual finding
-  - [`ScanReport`](../app/services/dangerous_function_scanner.py:83) — Aggregated report
-  - [`scan_functions()`](../app/services/dangerous_function_scanner.py:167) — Core scanning function
-  - [`generate_report()`](../app/services/dangerous_function_scanner.py:328) — Report aggregation
-  - [`analyze_findings()`](../app/services/llm_analysis_service.py:454) — LLM analysis fan-out for a batch of findings
-  - [`test_llm_connection()`](../app/services/llm_analysis_service.py:350) — LLM endpoint connectivity test
+  - [`ScanResult`](../app/services/dangerous_function_scanner.py) — Individual finding
+  - [`ScanReport`](../app/services/dangerous_function_scanner.py) — Aggregated report
+  - [`scan_functions()`](../app/services/dangerous_function_scanner.py) — Core scanning function
+  - [`generate_report()`](../app/services/dangerous_function_scanner.py) — Report aggregation
+  - [`analyze_findings()`](../app/services/llm_analysis_service.py) — LLM analysis fan-out for a batch of findings
+  - [`test_llm_connection()`](../app/services/llm_analysis_service.py) — LLM endpoint connectivity test

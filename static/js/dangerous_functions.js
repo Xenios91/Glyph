@@ -485,8 +485,6 @@ function updateTargetDropdown(type) {
         targets = availablePredictions;
     } else if (type === 'binary') {
         targets = availableBinaries;
-    } else {
-        targets = availableModels;
     }
 
     if (targets.length === 0) {
@@ -1032,8 +1030,7 @@ function updateClearLlmButtonState() {
 function createResultRow(result, index) {
     const row = document.createElement('tr');
     row.setAttribute('data-index', index);
-    row.classList.add('hover-row');
-    row.style.cursor = 'pointer';
+    row.classList.add('hover-row', 'clickable-row');
 
     const severityClass = result.severity.toLowerCase();
     const entrypoint = result.entrypoint ? '0x' + result.entrypoint : 'N/A';
@@ -2058,8 +2055,8 @@ function openTaintModal(index) {
         taintModalErrorMessage.textContent =
             entry.error || (entry.report && entry.report.error) || 'Unknown error';
     }
-    if (taintRiskSection) taintRiskSection.style.display = isSuccess ? '' : 'none';
-    if (taintCallersSection) taintCallersSection.style.display = isSuccess ? '' : 'none';
+    if (taintRiskSection) taintRiskSection.classList.toggle('is-hidden', !isSuccess);
+    if (taintCallersSection) taintCallersSection.classList.toggle('is-hidden', !isSuccess);
 
     if (isSuccess) {
         renderTaintReport(report || {});
@@ -2174,16 +2171,4 @@ function showErrorBanner(message) {
  */
 function hideError() {
     if (scanError) scanError.classList.add('is-hidden');
-}
-
-/**
- * Escape HTML to prevent XSS when rendering user data.
- * @param {string} text - Text to escape.
- * @returns {string}
- */
-function escapeHtml(text) {
-    if (text === null || text === undefined) return '';
-    const div = document.createElement('div');
-    div.appendChild(document.createTextNode(String(text)));
-    return div.innerHTML;
 }

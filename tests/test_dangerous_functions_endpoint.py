@@ -1,18 +1,31 @@
 """Tests for dangerous functions API v1 endpoints."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
+import pytest_asyncio
 from app.auth.dependencies import get_current_active_user
 from app.config.settings import LLMConfig
-from app.database.models import LLMAnalysisResult
+from app.database.models import Base, LLMAnalysisResult
+from app.database.session_handler import (
+    DB_TABLE_MAP,
+    async_engines,
+    dispose_async_engines,
+    init_async_databases,
+)
 from app.services.llm_analysis_service import FindingAnalysis
 from sqlalchemy.exc import SQLAlchemyError
 
 from tests.conftest import set_dependency_override
-from tests.factories import make_mock_user
+from tests.factories import (
+    make_mock_binary,
+    make_mock_binary_function,
+    make_mock_function,
+    make_mock_model,
+    make_mock_user,
+)
 
 # ---------------------------------------------------------------------------
 # GET /catalog tests
@@ -184,23 +197,6 @@ class TestGetAvailableModels:
 class TestScanEndpoint:
     """Tests for POST /scan endpoint."""
 
-    def _make_mock_function(self, name: str, entrypoint: str = "0x401000", tokens: str = "") -> Mock:
-        """Create a mock Function ORM object owned by the caller (user id 1)."""
-        func = Mock()
-        func.function_name = name
-        func.entrypoint = entrypoint
-        func.tokens = tokens
-        # Owned by the caller: deny-by-default means unowned rows are inaccessible.
-        func.user_id = 1
-        return func
-
-    def _make_mock_model(self, name: str) -> Mock:
-        """Create a mock Model ORM object owned by the caller (user id 1)."""
-        model = Mock()
-        model.model_name = name
-        model.user_id = 1
-        return model
-
     def test_scan_missing_target(self, dangerous_functions_client: Any) -> None:
         """Test scan with neither modelName nor taskName returns 400."""
         set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
@@ -248,7 +244,7 @@ class TestScanEndpoint:
             patch("app.api.v1.endpoints.dangerous_functions.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.dangerous_functions.FunctionRepository") as mock_func,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("empty_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("empty_model"))
             mock_func.get_functions = AsyncMock(return_value=[])
 
             response = dangerous_functions_client.post(
@@ -266,16 +262,16 @@ class TestScanEndpoint:
         set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
 
         mock_funcs = [
-            self._make_mock_function("vuln_func1", "0x401000", "char buf[100]; strcpy(buf, src);"),
-            self._make_mock_function("vuln_func2", "0x402000", "char buf[64]; gets(buf);"),
-            self._make_mock_function("safe_func", "0x403000", "int x = 5; return x;"),
+            make_mock_function("vuln_func1", "0x401000", "char buf[100]; strcpy(buf, src);"),
+            make_mock_function("vuln_func2", "0x402000", "char buf[64]; gets(buf);"),
+            make_mock_function("safe_func", "0x403000", "int x = 5; return x;"),
         ]
 
         with (
             patch("app.api.v1.endpoints.dangerous_functions.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.dangerous_functions.FunctionRepository") as mock_func,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
 
             response = dangerous_functions_client.post(
@@ -297,14 +293,14 @@ class TestScanEndpoint:
         set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
 
         mock_funcs = [
-            self._make_mock_function("sprintf", "0x401000", "sprintf(buf, fmt, arg);"),
+            make_mock_function("sprintf", "0x401000", "sprintf(buf, fmt, arg);"),
         ]
 
         with (
             patch("app.api.v1.endpoints.dangerous_functions.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.dangerous_functions.FunctionRepository") as mock_func,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
 
             response = dangerous_functions_client.post(
@@ -328,14 +324,14 @@ class TestScanEndpoint:
         set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
 
         mock_funcs = [
-            self._make_mock_function("my_func", "0xDEADBEEF", "strcpy(dst, src); return 0;"),
+            make_mock_function("my_func", "0xDEADBEEF", "strcpy(dst, src); return 0;"),
         ]
 
         with (
             patch("app.api.v1.endpoints.dangerous_functions.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.dangerous_functions.FunctionRepository") as mock_func,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
 
             response = dangerous_functions_client.post(
@@ -361,14 +357,14 @@ class TestScanEndpoint:
         set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
 
         mock_funcs = [
-            self._make_mock_function("my_wrapper", "0xCAFE0000", "gets(buf);"),
+            make_mock_function("my_wrapper", "0xCAFE0000", "gets(buf);"),
         ]
 
         with (
             patch("app.api.v1.endpoints.dangerous_functions.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.dangerous_functions.FunctionRepository") as mock_func,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
 
             response = dangerous_functions_client.post(
@@ -385,15 +381,15 @@ class TestScanEndpoint:
         set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
 
         mock_funcs = [
-            self._make_mock_function("f1", "0x401000", "sprintf(buf, fmt);"),  # High
-            self._make_mock_function("f2", "0x402000", "gets(buf);"),  # Critical
+            make_mock_function("f1", "0x401000", "sprintf(buf, fmt);"),  # High
+            make_mock_function("f2", "0x402000", "gets(buf);"),  # Critical
         ]
 
         with (
             patch("app.api.v1.endpoints.dangerous_functions.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.dangerous_functions.FunctionRepository") as mock_func,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
 
             response = dangerous_functions_client.post(
@@ -454,14 +450,14 @@ class TestScanEndpoint:
         set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
 
         mock_funcs = [
-            self._make_mock_function("strcpy", "0x401000", "strcpy(buf, src);"),
+            make_mock_function("strcpy", "0x401000", "strcpy(buf, src);"),
         ]
 
         with (
             patch("app.api.v1.endpoints.dangerous_functions.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.dangerous_functions.FunctionRepository") as mock_func,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
 
             response = dangerous_functions_client.post(
@@ -471,6 +467,68 @@ class TestScanEndpoint:
             assert response.status_code == 200
             data = response.json()
             assert data["data"]["model_name"] == "test_model"
+
+    def test_scan_by_binary_id(self, dangerous_functions_client: Any) -> None:
+        """Test scanning by binary id."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        mock_binary = make_mock_binary(binary_id=1, name="test.elf", uploaded_by=1)
+        mock_bin_funcs = [
+            make_mock_binary_function("vuln_func", "0x401000", "char buf[100]; strcpy(buf, src);"),
+        ]
+
+        with patch("app.api.v1.endpoints.dangerous_functions.BinaryRepository") as mock_bin:
+            mock_bin.get = AsyncMock(return_value=mock_binary)
+            mock_bin.get_functions = AsyncMock(return_value=mock_bin_funcs)
+
+            response = dangerous_functions_client.post(
+                "/dangerous-functions/scan",
+                json={"binaryId": 1},
+            )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+        assert data["data"]["model_name"] == "test.elf"
+        assert data["data"]["total_found"] >= 1
+
+    def test_scan_binary_not_found(self, dangerous_functions_client: Any) -> None:
+        """Test scan with a nonexistent binary returns 404."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        with patch("app.api.v1.endpoints.dangerous_functions.BinaryRepository") as mock_bin:
+            mock_bin.get = AsyncMock(return_value=None)
+
+            response = dangerous_functions_client.post(
+                "/dangerous-functions/scan",
+                json={"binaryId": 999},
+            )
+        assert response.status_code == 404
+        assert "not found" in response.json()["detail"].lower()
+
+    def test_scan_binary_not_owner(self, dangerous_functions_client: Any) -> None:
+        """Test scan on a binary owned by another user returns 403."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        mock_binary = make_mock_binary(binary_id=1, name="other.elf", uploaded_by=2)
+
+        with patch("app.api.v1.endpoints.dangerous_functions.BinaryRepository") as mock_bin:
+            mock_bin.get = AsyncMock(return_value=mock_binary)
+
+            response = dangerous_functions_client.post(
+                "/dangerous-functions/scan",
+                json={"binaryId": 1},
+            )
+        assert response.status_code == 403
+
+    def test_scan_rejects_extra_fields(self, dangerous_functions_client: Any) -> None:
+        """Test that an unexpected field returns 422 (extra=forbid)."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        response = dangerous_functions_client.post(
+            "/dangerous-functions/scan",
+            json={"modelName": "test_model", "unexpected": "x"},
+        )
+        assert response.status_code == 422
 
 
 # ---------------------------------------------------------------------------
@@ -936,6 +994,21 @@ class TestLLMAnalysisEndpoint:
                 json=body,
             )
             assert response.status_code == 429
+
+    def test_llm_analysis_rejects_extra_fields(self, dangerous_functions_client: Any) -> None:
+        """Test that an unexpected field returns 422 (extra=forbid)."""
+        set_dependency_override(dangerous_functions_client, get_current_active_user, make_mock_user)
+
+        response = dangerous_functions_client.post(
+            "/dangerous-functions/llm-analysis",
+            json={
+                "target_name": "test_model",
+                "save": False,
+                "findings": [self._make_finding("strcpy")],
+                "unexpected": "x",
+            },
+        )
+        assert response.status_code == 422
 
 
 # ---------------------------------------------------------------------------
@@ -1784,3 +1857,150 @@ class TestTaintBatchAnalysisEndpoint:
         assert len(payload["taint_results"]) == 1
         assert payload["taint_results"][0]["function_name"] == "strcpy"
         assert payload["taint_results"][0]["user_impacted"] is True
+
+
+# ---------------------------------------------------------------------------
+# Ownership scoping (real DB) tests
+# ---------------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture(scope="module", autouse=True)
+async def dangerous_report_db_lifecycle() -> AsyncGenerator[None, None]:
+    """Initialize and cleanup in-memory databases for ownership-scoping tests."""
+    await init_async_databases()
+
+    target_tables = DB_TABLE_MAP.get("intelligence")
+    if target_tables and "intelligence" in async_engines:
+        async with async_engines["intelligence"].begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all, tables=target_tables)
+            await conn.run_sync(Base.metadata.create_all, tables=target_tables)
+
+    yield
+    await dispose_async_engines()
+
+
+@pytest_asyncio.fixture
+async def fresh_dangerous_report_table() -> AsyncGenerator[None, None]:
+    """Drop and recreate the dangerous scan report table before each test."""
+    target_tables = DB_TABLE_MAP.get("intelligence")
+    if target_tables and "intelligence" in async_engines:
+        async with async_engines["intelligence"].begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all, tables=target_tables)
+            await conn.run_sync(Base.metadata.create_all, tables=target_tables)
+    yield
+
+
+class TestOwnershipScoping:
+    """One user must not be able to read or delete another user's stored report.
+
+    These tests exercise the real ScanReportRepository against the test
+    database (no repository mocks), so the SQL-level ownership scoping is
+    verified end to end.
+    """
+
+    def _scan_as_user(self, client: Any, user_id: int) -> None:
+        """Run a scan as the given user, persisting a report owned by that user."""
+        set_dependency_override(client, get_current_active_user, lambda: make_mock_user(user_id=user_id))
+
+        mock_func = make_mock_function("my_func", "0x401000", "strcpy(buf, src);", owner_id=user_id)
+        mock_model = make_mock_model("shared_target", owner_id=user_id)
+
+        with (
+            patch("app.api.v1.endpoints.dangerous_functions.ModelRepository") as mock_ml,
+            patch("app.api.v1.endpoints.dangerous_functions.FunctionRepository") as mock_func_repo,
+        ):
+            mock_ml.get = AsyncMock(return_value=mock_model)
+            mock_func_repo.get_functions = AsyncMock(return_value=[mock_func])
+            response = client.post("/dangerous-functions/scan", json={"modelName": "shared_target"})
+
+        assert response.status_code == 200
+
+    def test_owner_can_read_own_report(
+        self, dangerous_functions_client: Any, fresh_dangerous_report_table: None
+    ) -> None:
+        """The owner can retrieve their own stored report."""
+        self._scan_as_user(dangerous_functions_client, user_id=1)
+
+        set_dependency_override(
+            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1)
+        )
+        response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
+        assert response.status_code == 200
+        payload = response.json()["data"]
+        assert payload is not None
+        assert payload["model_name"] == "shared_target"
+        assert payload["total_found"] >= 1
+
+    def test_other_user_cannot_read_report(
+        self, dangerous_functions_client: Any, fresh_dangerous_report_table: None
+    ) -> None:
+        """A different user cannot retrieve another user's stored report."""
+        self._scan_as_user(dangerous_functions_client, user_id=1)
+
+        set_dependency_override(
+            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2)
+        )
+        response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["success"] is True
+        assert body["data"] is None
+
+    def test_other_user_cannot_delete_report(
+        self, dangerous_functions_client: Any, fresh_dangerous_report_table: None
+    ) -> None:
+        """A different user cannot delete another user's stored report."""
+        self._scan_as_user(dangerous_functions_client, user_id=1)
+
+        set_dependency_override(
+            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2)
+        )
+        response = dangerous_functions_client.request(
+            "DELETE", "/dangerous-functions/scan-results?target_name=shared_target"
+        )
+        assert response.status_code == 200
+        assert response.json()["data"] == "not_found"
+
+        # The owner's report must still be intact.
+        set_dependency_override(
+            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1)
+        )
+        response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
+        assert response.json()["data"] is not None
+
+    def test_owner_can_delete_own_report(
+        self, dangerous_functions_client: Any, fresh_dangerous_report_table: None
+    ) -> None:
+        """The owner can delete their own stored report."""
+        self._scan_as_user(dangerous_functions_client, user_id=1)
+
+        set_dependency_override(
+            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1)
+        )
+        response = dangerous_functions_client.request(
+            "DELETE", "/dangerous-functions/scan-results?target_name=shared_target"
+        )
+        assert response.status_code == 200
+        assert response.json()["data"] == "deleted"
+
+        response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
+        assert response.json()["data"] is None
+
+    def test_scan_persists_report_under_scanner_ownership(
+        self, dangerous_functions_client: Any, fresh_dangerous_report_table: None
+    ) -> None:
+        """A scan by user 2 persists the report under user 2's ownership."""
+        self._scan_as_user(dangerous_functions_client, user_id=2)
+
+        # User 2 sees the report; user 1 does not.
+        set_dependency_override(
+            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2)
+        )
+        response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
+        assert response.json()["data"] is not None
+
+        set_dependency_override(
+            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1)
+        )
+        response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
+        assert response.json()["data"] is None

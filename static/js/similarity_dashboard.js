@@ -929,16 +929,4 @@
         var fill = document.getElementById('progress-bar-fill');
         if (fill) fill.style.width = Math.min(100, Math.max(0, percent)) + '%';
     }
-
-    /**
-     * Escape HTML to prevent XSS
-     * @param {string} str
-     * @returns {string}
-     */
-    function escapeHtml(str) {
-        if (!str) return '';
-        var div = document.createElement('div');
-        div.appendChild(document.createTextNode(str));
-        return div.innerHTML;
-    }
 })();

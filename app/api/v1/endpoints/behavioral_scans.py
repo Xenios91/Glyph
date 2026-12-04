@@ -5,14 +5,17 @@ behaviors and retrieving scan results with severity, behavior categories,
 and matched evidence.
 """
 
-import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from loguru import logger
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
-from app.api.v1.endpoints.scan_targets import resolve_scan_target
+from app.api.v1.endpoints.scan_endpoint_base import (
+    available_models_endpoint,
+    delete_scan_results_endpoint,
+    get_scan_results_endpoint,
+    scan_endpoint,
+)
 from app.auth.dependencies import get_current_active_user
 from app.database.behavioral_scan_report_repository import BehavioralScanReportRepository
 from app.database.binary_repository import BinaryRepository
@@ -20,11 +23,7 @@ from app.database.function_repository import FunctionRepository
 from app.database.model_repository import ModelRepository
 from app.database.models import User
 from app.database.prediction_repository import PredictionRepository
-from app.services.behavioral_scanner import (
-    BehavioralScanReport,
-    BehavioralScanResult,
-    generate_report,
-)
+from app.services.behavioral_scanner import generate_report
 from app.services.behavioral_signatures_catalog import (
     get_all_entries,
     get_categories,
@@ -145,59 +144,6 @@ class SignatureEntryDict(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Helper functions
-# ---------------------------------------------------------------------------
-
-
-def _scan_result_to_dict(result: BehavioralScanResult) -> BehavioralScanResultDict:
-    """Convert a BehavioralScanResult dataclass to a BehavioralScanResultDict model.
-
-    Args:
-        result: Scan result from the scanner service.
-
-    Returns:
-        BehavioralScanResultDict suitable for JSON serialization.
-
-    """
-    return BehavioralScanResultDict(
-        signature_id=result.signature_id,
-        behavior_name=result.behavior_name,
-        category=result.category,
-        severity=result.severity,
-        detection_method=result.detection_method,
-        containing_function=result.containing_function,
-        entrypoint=result.entrypoint,
-        mitre_technique=result.mitre_technique,
-        description=result.description,
-        matched_evidence=result.matched_evidence,
-        containing_function_code=result.containing_function_code,
-    )
-
-
-def _scan_report_to_dict(report: BehavioralScanReport) -> BehavioralScanReportResponse:
-    """Convert a BehavioralScanReport dataclass to a BehavioralScanReportResponse model.
-
-    Args:
-        report: Scan report from the scanner service.
-
-    Returns:
-        BehavioralScanReportResponse suitable for JSON serialization.
-
-    """
-    results = [_scan_result_to_dict(r) for r in report.results]
-    return BehavioralScanReportResponse(
-        model_name=report.model_name,
-        total_functions_scanned=report.total_functions_scanned,
-        total_found=report.total_found,
-        critical_count=report.critical_count,
-        high_count=report.high_count,
-        medium_count=report.medium_count,
-        low_count=report.low_count,
-        results=results,
-    )
-
-
-# ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
 
@@ -289,18 +235,10 @@ async def get_available_models(
         Success response with lists of model names and prediction task names.
 
     """
-    # Scope to targets the current user may access (own + legacy/unowned).
-    models = await ModelRepository.get_models_list_for_user(current_user.id)
-    # Fetch only the task names the user may access; this avoids loading and
-    # deserializing every prediction's functions_data BLOB.
-    task_names: list[str] = sorted(await PredictionRepository.get_task_names_for_user(current_user.id))
-
-    return create_success_response(
-        data={
-            "models": models,
-            "prediction_tasks": task_names,
-        },
-        message="Available targets retrieved",
+    return await available_models_endpoint(
+        current_user=current_user,
+        model_repository=ModelRepository,
+        prediction_repository=PredictionRepository,
     )
 
 
@@ -329,37 +267,19 @@ async def scan_behavioral(
             or if the specified target does not exist.
 
     """
-    target = await resolve_scan_target(
-        model_name=body.modelName,
-        task_name=body.taskName,
-        binary_id=body.binaryId,
+    return await scan_endpoint(
+        body=body,
         current_user=current_user,
+        generate_report=generate_report,
+        report_model=BehavioralScanReportResponse,
+        result_model=BehavioralScanResultDict,
+        report_repository=BehavioralScanReportRepository,
         model_repository=ModelRepository,
         prediction_repository=PredictionRepository,
         function_repository=FunctionRepository,
         binary_repository=BinaryRepository,
+        noun="behaviors",
     )
-    target_name = target.target_name
-    functions_data = target.functions_data
-    report_owner_id = target.report_owner_id
-
-    # Perform scan (empty function lists produce an empty report)
-    report = generate_report(target_name, functions_data)
-    report_dict = _scan_report_to_dict(report).model_dump()
-
-    # Persist the report so it can be restored when the target is re-selected.
-    # A persistence failure must not fail the scan itself.
-    try:
-        await BehavioralScanReportRepository.save_report(report_dict, user_id=report_owner_id)
-    except Exception:
-        logger.exception("Failed to persist behavioral scan report for target '{}'", target_name)
-
-    message = (
-        f"No functions found for '{target_name}'"
-        if not functions_data
-        else f"Scan complete: {report.total_found} behaviors found"
-    )
-    return create_success_response(data=report_dict, message=message)
 
 
 @router.get(
@@ -388,32 +308,11 @@ async def get_scan_results(
         when nothing has been saved yet for the target.
 
     """
-    row = await BehavioralScanReportRepository.get_report(target_name, current_user.id)
-    if row is None:
-        return create_success_response(
-            data=None,
-            message=f"No stored behavioral scan results for '{target_name}'",
-        )
-
-    try:
-        results = json.loads(row.results_json) if row.results_json else []
-    except (json.JSONDecodeError, TypeError):
-        logger.exception("Failed to decode stored behavioral scan results for target '{}'", target_name)
-        results = []
-
-    return create_success_response(
-        data={
-            "model_name": row.target_name,
-            "total_functions_scanned": row.total_functions_scanned,
-            "total_found": row.total_found,
-            "critical_count": row.critical_count,
-            "high_count": row.high_count,
-            "medium_count": row.medium_count,
-            "low_count": row.low_count,
-            "results": results,
-            "modified_at": row.modified_at.isoformat(),
-        },
-        message=f"Stored behavioral scan results retrieved for '{target_name}'",
+    return await get_scan_results_endpoint(
+        target_name=target_name,
+        current_user=current_user,
+        report_repository=BehavioralScanReportRepository,
+        results_noun="behavioral scan results",
     )
 
 
@@ -440,12 +339,9 @@ async def delete_scan_results(
         Success response confirming deletion (or that nothing was stored).
 
     """
-    deleted = await BehavioralScanReportRepository.delete_for_target(target_name, current_user.id)
-
-    if not deleted:
-        return create_success_response(data="not_found", message=f"No stored behavioral scan results for '{target_name}'")
-
-    return create_success_response(
-        data="deleted",
-        message=f"Stored behavioral scan results deleted for '{target_name}'",
+    return await delete_scan_results_endpoint(
+        target_name=target_name,
+        current_user=current_user,
+        report_repository=BehavioralScanReportRepository,
+        results_noun="behavioral scan results",
     )

@@ -253,6 +253,24 @@ function hideError(elementId) {
     }
 }
 
+/**
+ * Escape a string for safe insertion into HTML content.
+ *
+ * Uses the DOM to escape `&`, `<`, and `>` (the characters that can break
+ * out of HTML text nodes). This is the shared implementation for the page
+ * scripts that render user data into table cells, tooltips, and modals.
+ * Callers that need quote escaping (e.g. inside double-quoted attributes)
+ * should escape quotes as well — see the variant in `markdown.js`.
+ * @param {string} text - Text to escape.
+ * @returns {string} Escaped text.
+ */
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.appendChild(document.createTextNode(String(text)));
+    return div.innerHTML;
+}
+
 // ============================================================
 // Form Validation Utilities
 // ============================================================

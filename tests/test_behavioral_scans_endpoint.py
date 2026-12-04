@@ -14,9 +14,15 @@ from app.database.session_handler import (
     dispose_async_engines,
     init_async_databases,
 )
+from app.services.behavioral_signatures_catalog import get_all_entries, get_categories
 
 from tests.conftest import set_dependency_override
-from tests.factories import make_mock_user
+from tests.factories import (
+    make_mock_binary_function,
+    make_mock_function,
+    make_mock_model,
+    make_mock_user,
+)
 
 # ---------------------------------------------------------------------------
 # GET /catalog tests
@@ -34,8 +40,14 @@ class TestGetCatalog:
         assert data["success"] is True
         assert "entries" in data["data"]
         assert "categories" in data["data"]
-        assert len(data["data"]["entries"]) == 31
-        assert len(data["data"]["categories"]) == 8
+        # Derive the expected counts from the catalog itself so the test
+        # keeps validating the endpoint without going stale when signatures
+        # are added or removed.
+        expected_entries = get_all_entries()
+        expected_categories = get_categories()
+        assert len(data["data"]["entries"]) == len(expected_entries)
+        assert len(data["data"]["categories"]) == len(expected_categories)
+        assert data["data"]["categories"] == expected_categories
 
     def test_catalog_entry_structure(self, behavioral_scans_client: Any) -> None:
         """Test that catalog entries have the correct structure."""
@@ -204,31 +216,6 @@ class TestGetAvailableModels:
 class TestScanEndpoint:
     """Tests for POST /scan endpoint."""
 
-    def _make_mock_function(self, name: str, entrypoint: str = "0x401000", tokens: str = "") -> Mock:
-        """Create a mock Function ORM object owned by the caller (user id 1)."""
-        func = Mock()
-        func.function_name = name
-        func.entrypoint = entrypoint
-        func.tokens = tokens
-        # Owned by the caller: deny-by-default means unowned rows are inaccessible.
-        func.user_id = 1
-        return func
-
-    def _make_mock_model(self, name: str) -> Mock:
-        """Create a mock Model ORM object owned by the caller (user id 1)."""
-        model = Mock()
-        model.model_name = name
-        model.user_id = 1
-        return model
-
-    def _make_mock_binary_function(self, name: str, entrypoint: str = "0x401000", raw_code: str = "") -> Mock:
-        """Create a mock BinaryFunction ORM object."""
-        bf = Mock()
-        bf.function_name = name
-        bf.entrypoint = entrypoint
-        bf.raw_code = raw_code
-        return bf
-
     def test_scan_missing_target(self, behavioral_scans_client: Any) -> None:
         """Test scan with no target returns 400."""
         set_dependency_override(behavioral_scans_client, get_current_active_user, make_mock_user)
@@ -318,7 +305,7 @@ class TestScanEndpoint:
             patch("app.api.v1.endpoints.behavioral_scans.FunctionRepository") as mock_func,
             patch("app.api.v1.endpoints.behavioral_scans.BehavioralScanReportRepository") as mock_repo,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("empty_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("empty_model"))
             mock_func.get_functions = AsyncMock(return_value=[])
             mock_repo.save_report = AsyncMock()
 
@@ -337,9 +324,9 @@ class TestScanEndpoint:
         set_dependency_override(behavioral_scans_client, get_current_active_user, make_mock_user)
 
         mock_funcs = [
-            self._make_mock_function("dbg_func", "0x401000", "if (IsDebuggerPresent()) { return; }"),  # BEHAV-001 Critical
-            self._make_mock_function("inj_func", "0x402000", "WriteProcessMemory(h, a, b, c, d, e);"),  # BEHAV-009 Critical
-            self._make_mock_function("safe_func", "0x403000", "int x = 5; return x;"),
+            make_mock_function("dbg_func", "0x401000", "if (IsDebuggerPresent()) { return; }"),  # BEHAV-001 Critical
+            make_mock_function("inj_func", "0x402000", "WriteProcessMemory(h, a, b, c, d, e);"),  # BEHAV-009 Critical
+            make_mock_function("safe_func", "0x403000", "int x = 5; return x;"),
         ]
 
         with (
@@ -347,7 +334,7 @@ class TestScanEndpoint:
             patch("app.api.v1.endpoints.behavioral_scans.FunctionRepository") as mock_func,
             patch("app.api.v1.endpoints.behavioral_scans.BehavioralScanReportRepository") as mock_repo,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
             mock_repo.save_report = AsyncMock()
 
@@ -368,14 +355,14 @@ class TestScanEndpoint:
         """Test the scan report has the correct structure."""
         set_dependency_override(behavioral_scans_client, get_current_active_user, make_mock_user)
 
-        mock_funcs = [self._make_mock_function("my_func", "0x401000", "IsDebuggerPresent();")]
+        mock_funcs = [make_mock_function("my_func", "0x401000", "IsDebuggerPresent();")]
 
         with (
             patch("app.api.v1.endpoints.behavioral_scans.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.behavioral_scans.FunctionRepository") as mock_func,
             patch("app.api.v1.endpoints.behavioral_scans.BehavioralScanReportRepository") as mock_repo,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
             mock_repo.save_report = AsyncMock()
 
@@ -401,14 +388,14 @@ class TestScanEndpoint:
         """Test individual scan results have the correct structure."""
         set_dependency_override(behavioral_scans_client, get_current_active_user, make_mock_user)
 
-        mock_funcs = [self._make_mock_function("my_func", "0xDEADBEEF", "IsDebuggerPresent();")]
+        mock_funcs = [make_mock_function("my_func", "0xDEADBEEF", "IsDebuggerPresent();")]
 
         with (
             patch("app.api.v1.endpoints.behavioral_scans.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.behavioral_scans.FunctionRepository") as mock_func,
             patch("app.api.v1.endpoints.behavioral_scans.BehavioralScanReportRepository") as mock_repo,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
             mock_repo.save_report = AsyncMock()
 
@@ -439,14 +426,14 @@ class TestScanEndpoint:
         """Test that the memory address is preserved in results."""
         set_dependency_override(behavioral_scans_client, get_current_active_user, make_mock_user)
 
-        mock_funcs = [self._make_mock_function("my_wrapper", "0xCAFE0000", "IsDebuggerPresent();")]
+        mock_funcs = [make_mock_function("my_wrapper", "0xCAFE0000", "IsDebuggerPresent();")]
 
         with (
             patch("app.api.v1.endpoints.behavioral_scans.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.behavioral_scans.FunctionRepository") as mock_func,
             patch("app.api.v1.endpoints.behavioral_scans.BehavioralScanReportRepository") as mock_repo,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
             mock_repo.save_report = AsyncMock()
 
@@ -464,8 +451,8 @@ class TestScanEndpoint:
         set_dependency_override(behavioral_scans_client, get_current_active_user, make_mock_user)
 
         mock_funcs = [
-            self._make_mock_function("f1", "0x401000", 'printf("Mozilla/5.0");'),  # BEHAV-018 Low
-            self._make_mock_function("f2", "0x402000", "IsDebuggerPresent();"),  # BEHAV-001 Critical
+            make_mock_function("f1", "0x401000", 'printf("Mozilla/5.0");'),  # BEHAV-018 Low
+            make_mock_function("f2", "0x402000", "IsDebuggerPresent();"),  # BEHAV-001 Critical
         ]
 
         with (
@@ -473,7 +460,7 @@ class TestScanEndpoint:
             patch("app.api.v1.endpoints.behavioral_scans.FunctionRepository") as mock_func,
             patch("app.api.v1.endpoints.behavioral_scans.BehavioralScanReportRepository") as mock_repo,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
             mock_repo.save_report = AsyncMock()
 
@@ -526,7 +513,7 @@ class TestScanEndpoint:
         mock_binary.name = "test.elf"
 
         mock_bin_funcs = [
-            self._make_mock_binary_function("dbg_func", "0x401000", "void dbg_func() { IsDebuggerPresent(); }"),
+            make_mock_binary_function("dbg_func", "0x401000", "void dbg_func() { IsDebuggerPresent(); }"),
         ]
 
         with (
@@ -551,14 +538,14 @@ class TestScanEndpoint:
         """Test that modelName takes precedence when both are provided."""
         set_dependency_override(behavioral_scans_client, get_current_active_user, make_mock_user)
 
-        mock_funcs = [self._make_mock_function("dbg", "0x401000", "IsDebuggerPresent();")]
+        mock_funcs = [make_mock_function("dbg", "0x401000", "IsDebuggerPresent();")]
 
         with (
             patch("app.api.v1.endpoints.behavioral_scans.ModelRepository") as mock_ml,
             patch("app.api.v1.endpoints.behavioral_scans.FunctionRepository") as mock_func,
             patch("app.api.v1.endpoints.behavioral_scans.BehavioralScanReportRepository") as mock_repo,
         ):
-            mock_ml.get = AsyncMock(return_value=self._make_mock_model("test_model"))
+            mock_ml.get = AsyncMock(return_value=make_mock_model("test_model"))
             mock_func.get_functions = AsyncMock(return_value=mock_funcs)
             mock_repo.save_report = AsyncMock()
 

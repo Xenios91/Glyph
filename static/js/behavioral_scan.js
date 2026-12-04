@@ -74,6 +74,9 @@ async function loadAvailableTargets() {
             fetch('/api/v1/binaries/list')
         ]);
 
+        if (!modelsResponse.ok) {
+            throw new Error(`HTTP ${modelsResponse.status}: ${modelsResponse.statusText}`);
+        }
         const modelsResult = await modelsResponse.json();
         const binariesResult = await binariesResponse.json();
 
@@ -113,7 +116,9 @@ function getUrlParameter(name) {
  * Preselect a binary target (used with ?binary_id= links).
  */
 function selectBinaryTarget(binary) {
-    targetTypeSelect.value = 'binary';
+    if (targetTypeSelect) {
+        targetTypeSelect.value = 'binary';
+    }
     updateTargetDropdown('binary');
     setTimeout(() => {
         targetSelect.value = String(binary.id);
@@ -200,8 +205,12 @@ function severityRank(severity) {
 
 /**
  * Extract a sort key value for a finding.
+ * @param {string} key - Column key from the header's data-sort attribute.
+ * @param {Object} finding - Scan result object.
+ * @param {number} originalIndex - Original finding index (kept for parity with
+ *     the dangerous-functions page's index-based sort model).
  */
-function getSortValue(key, finding) {
+function getSortValue(key, finding, originalIndex) {
     if (key === 'severity') {
         return severityRank(finding.severity);
     }
@@ -225,30 +234,33 @@ function toggleSort(key) {
 
 /**
  * Re-sort the display order and re-render the table.
+ *
+ * Uses the index-based display-order model (shared with the dangerous-functions
+ * page): `displayOrder` holds indices into `lastScanData.results`, so rows keep
+ * their original data-index.
  */
 function applySort() {
-    const results = lastScanData ? lastScanData.results : [];
-    const indexed = results.map((finding, originalIndex) => ({
-        finding,
-        originalIndex
-    }));
+    if (!lastScanData || !Array.isArray(lastScanData.results)) return;
+    const results = lastScanData.results;
 
-    indexed.sort((a, b) => {
-        const av = getSortValue(sortState.key, a.finding);
-        const bv = getSortValue(sortState.key, b.finding);
-        let cmp;
-        if (typeof av === 'number' && typeof bv === 'number') {
-            cmp = av - bv;
-        } else {
-            cmp = String(av).localeCompare(String(bv));
-        }
-        if (cmp === 0) {
-            cmp = a.originalIndex - b.originalIndex;
-        }
-        return sortState.direction === 'asc' ? cmp : -cmp;
-    });
-
-    displayOrder = indexed.map((entry) => entry.finding);
+    const indices = results.map((_, i) => i);
+    if (sortState.key) {
+        indices.sort((a, b) => {
+            const av = getSortValue(sortState.key, results[a], a);
+            const bv = getSortValue(sortState.key, results[b], b);
+            let cmp;
+            if (typeof av === 'number' && typeof bv === 'number') {
+                cmp = av - bv;
+            } else {
+                cmp = String(av).localeCompare(String(bv));
+            }
+            if (cmp === 0) {
+                cmp = a - b; // stable tie-break by original position
+            }
+            return sortState.direction === 'asc' ? cmp : -cmp;
+        });
+    }
+    displayOrder = indices;
     renderResultsTable();
 }
 
@@ -261,7 +273,7 @@ function updateSortIndicators() {
         .forEach((th) => {
             const key = th.getAttribute('data-sort');
             if (key === sortState.key) {
-                th.setAttribute('aria-sort', sortState.direction);
+                th.setAttribute('aria-sort', sortState.direction === 'asc' ? 'ascending' : 'descending');
             } else {
                 th.setAttribute('aria-sort', 'none');
             }
@@ -274,8 +286,8 @@ function updateSortIndicators() {
 function renderResultsTable() {
     if (!scanResultsBody) return;
     scanResultsBody.innerHTML = '';
-    displayOrder.forEach((finding, index) => {
-        const row = createResultRow(finding, index);
+    displayOrder.forEach((originalIndex) => {
+        const row = createResultRow(lastScanData.results[originalIndex], originalIndex);
         scanResultsBody.appendChild(row);
     });
 
@@ -372,6 +384,7 @@ function getCurrentTargetName() {
 function hasFindingsForCurrentTarget() {
     return (
         !!lastScanData &&
+        Array.isArray(lastScanData.results) &&
         lastScanData.results.length > 0 &&
         lastScanData.model_name === getCurrentTargetName()
     );
@@ -443,9 +456,15 @@ async function runScan() {
  */
 function setScanLoading(loading) {
     if (!scanBtn) return;
+
+    if (loading) {
+        scanBtn.disabled = true;
+    } else {
+        updateScanButtonState();
+    }
+
     const btnText = scanBtn.querySelector('.btn-text');
     const btnLoading = scanBtn.querySelector('.btn-loading');
-    scanBtn.disabled = loading || !targetSelect.value;
     if (btnText) btnText.classList.toggle('is-hidden', loading);
     if (btnLoading) btnLoading.classList.toggle('is-hidden', !loading);
 }
@@ -468,7 +487,7 @@ function displayResults(data, targetName) {
     totalScannedEl.textContent = data.total_functions_scanned || 0;
 
     sortState = { key: null, direction: 'asc' };
-    displayOrder = data.results || [];
+    displayOrder = (data.results || []).map((_, i) => i);
     updateScanButtonState();
 
     if (!displayOrder.length) {
@@ -633,8 +652,7 @@ function hideStoredResultsBanner() {
 function createResultRow(result, index) {
     const row = document.createElement('tr');
     row.setAttribute('data-index', index);
-    row.classList.add('hover-row');
-    row.style.cursor = 'pointer';
+    row.classList.add('hover-row', 'clickable-row');
 
     const severityClass = String(result.severity || '').toLowerCase();
     row.innerHTML = `
@@ -730,13 +748,4 @@ function hideError() {
     if (scanError) {
         scanError.classList.add('is-hidden');
     }
-}
-
-/**
- * Escape a string for safe insertion into HTML.
- */
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.appendChild(document.createTextNode(String(text ?? '')));
-    return div.innerHTML;
 }

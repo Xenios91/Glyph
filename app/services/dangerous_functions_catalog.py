@@ -10,9 +10,13 @@ vulnerable code patterns in decompiled binaries.
 """
 
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final
 
-Severity = Literal["Critical", "High", "Medium", "Low"]
+from app.services.scan_catalog_base import (
+    Severity,
+    build_category_index,
+    get_severity_order,
+)
 
 
 @dataclass(frozen=True)
@@ -682,9 +686,7 @@ _ALL_ENTRIES: Final[list[DangerousFunctionEntry]] = (
 FUNCTION_LOOKUP: Final[dict[str, DangerousFunctionEntry]] = {entry.name.lower(): entry for entry in _ALL_ENTRIES}
 
 # Category -> list of entries
-CATEGORY_INDEX: Final[dict[str, list[DangerousFunctionEntry]]] = {}
-for entry in _ALL_ENTRIES:
-    CATEGORY_INDEX.setdefault(entry.category, []).append(entry)
+CATEGORY_INDEX: Final[dict[str, list[DangerousFunctionEntry]]] = build_category_index(_ALL_ENTRIES)
 
 
 def get_entry(function_name: str) -> DangerousFunctionEntry | None:
@@ -731,28 +733,3 @@ def get_entries_by_category(category: str) -> list[DangerousFunctionEntry]:
 
     """
     return CATEGORY_INDEX.get(category, [])
-
-
-# Numeric sort order for severity levels (lower = more severe). Shared by
-# get_severity_order so the mapping is allocated once at import, not per call.
-_SEVERITY_ORDER: Final[dict[str, int]] = {
-    "Critical": 0,
-    "High": 1,
-    "Medium": 2,
-    "Low": 3,
-}
-
-
-def get_severity_order(severity: Severity) -> int:
-    """Return numeric sort order for a severity level.
-
-    Lower numbers indicate higher severity.
-
-    Args:
-        severity: The severity level string.
-
-    Returns:
-        Integer sort order (Critical=0, High=1, Medium=2, Low=3).
-
-    """
-    return _SEVERITY_ORDER.get(severity, 99)

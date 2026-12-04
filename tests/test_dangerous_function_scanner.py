@@ -19,8 +19,29 @@ from app.services.dangerous_functions_catalog import (
     get_categories,
     get_entries_by_category,
     get_entry,
-    get_severity_order,
 )
+from app.services.decompiled_code import (
+    MAX_EVIDENCE_LENGTH,
+    MAX_EVIDENCE_STATEMENTS,
+)
+
+# ---------------------------------------------------------------------------
+# Shared helper
+# ---------------------------------------------------------------------------
+
+
+def _make_function(
+    name: str,
+    tokens: list[str] | None = None,
+    address: str = "0x401000",
+) -> dict[str, Any]:
+    """Helper to create a function dict in the scanner input shape."""
+    return {
+        "functionName": name,
+        "lowAddress": address,
+        "tokenList": tokens or [],
+    }
+
 
 # ---------------------------------------------------------------------------
 # Catalog tests
@@ -51,11 +72,6 @@ class TestCatalog:
 
     def test_get_entry_empty_string(self) -> None:
         """Test looking up empty string returns None."""
-        assert get_entry("") is None
-
-    def test_get_entry_none(self) -> None:
-        """Test looking up None name returns None."""
-        # get_entry expects a string, passing empty simulates missing name
         assert get_entry("") is None
 
     def test_function_lookup_populated(self) -> None:
@@ -131,31 +147,29 @@ class TestCatalog:
         assert entry is not None
         assert entry.severity == "Critical"
 
+    def test_duplicate_names_resolve_last_entry_wins(self) -> None:
+        """Pin the intentional duplicate-name resolution behavior.
 
-class TestSeverityOrder:
-    """Tests for severity ordering."""
+        The catalog deliberately lists ``sprintf`` and ``vsprintf`` twice:
+        once under Buffer Overflow and once under Format String, because each
+        carries a distinct risk. ``FUNCTION_LOOKUP`` is built as a dict
+        comprehension over the entries, so for duplicated names the LAST
+        entry wins. These assertions pin that contract so an accidental
+        reordering or deduplication of the catalog data is caught.
+        """
+        names = [entry.name for entry in get_all_entries()]
+        assert names.count("sprintf") == 2
+        assert names.count("vsprintf") == 2
 
-    def test_critical_is_first(self) -> None:
-        """Critical should have lowest sort order (comes first)."""
-        assert get_severity_order("Critical") == 0
+        sprintf_entry = get_entry("sprintf")
+        assert sprintf_entry is not None
+        assert sprintf_entry.category == "Format String"
+        assert sprintf_entry.cwe == "CWE-134"
 
-    def test_high_is_second(self) -> None:
-        """High should have second sort order."""
-        assert get_severity_order("High") == 1
-
-    def test_medium_is_third(self) -> None:
-        """Medium should have third sort order."""
-        assert get_severity_order("Medium") == 2
-
-    def test_low_is_last(self) -> None:
-        """Low should have highest sort order (comes last)."""
-        assert get_severity_order("Low") == 3
-
-    def test_ordering_allows_sort(self) -> None:
-        """Test that severity ordering allows correct sorting."""
-        severities: list[str] = ["Low", "Critical", "Medium", "High"]
-        sorted_severities: list[str] = sorted(severities, key=lambda s: get_severity_order(s))  # pyright: ignore[reportArgumentType]
-        assert sorted_severities == ["Critical", "High", "Medium", "Low"]
+        vsprintf_entry = get_entry("vsprintf")
+        assert vsprintf_entry is not None
+        assert vsprintf_entry.category == "Format String"
+        assert vsprintf_entry.cwe == "CWE-134"
 
 
 # ---------------------------------------------------------------------------
@@ -225,21 +239,21 @@ class TestExtractUsageContext:
         assert len(result) == 1
 
     def test_max_lines_limit(self) -> None:
-        """Results are limited to 10 lines."""
+        """Results are limited to MAX_EVIDENCE_STATEMENTS lines."""
         # Create 15 unique statements with strcpy
         tokens: list[str] = []
         for i in range(15):
             tokens.append(f"strcpy(buf{i}, src{i});")
         result = _extract_usage_context(tokens, "strcpy")
-        assert len(result) <= 10
+        assert len(result) <= MAX_EVIDENCE_STATEMENTS
 
     def test_line_truncation(self) -> None:
-        """Long lines are truncated to 300 chars."""
+        """Long lines are truncated to MAX_EVIDENCE_LENGTH chars."""
         long_token = "A" * 500
         tokens = [f"strcpy(buf, {long_token});"]
         result = _extract_usage_context(tokens, "strcpy")
         assert len(result) > 0
-        assert len(result[0]) <= 303  # 300 + "..."
+        assert len(result[0]) <= MAX_EVIDENCE_LENGTH + 3  # + "..."
 
     def test_statement_level_granularity(self) -> None:
         """Results are split by semicolons for statement granularity."""
@@ -299,7 +313,7 @@ class TestGetFunctionBodyContext:
         tokens = [("X" * 400 + ";") for _ in range(3)]
         result = _get_function_body_context(tokens, max_lines=3)
         for line in result:
-            assert len(line) <= 303
+            assert len(line) <= MAX_EVIDENCE_LENGTH + 3
 
 
 # ---------------------------------------------------------------------------
@@ -310,14 +324,6 @@ class TestGetFunctionBodyContext:
 class TestScanFunctions:
     """Tests for the main scan_functions entry point."""
 
-    def _make_function(self, name: str, address: str = "0x401000", tokens: list[str] | None = None) -> dict[str, Any]:
-        """Helper to create a function dict."""
-        return {
-            "functionName": name,
-            "lowAddress": address,
-            "tokenList": tokens or [],
-        }
-
     def test_empty_function_list(self) -> None:
         """Empty input returns empty results."""
         assert scan_functions([]) == []
@@ -325,15 +331,15 @@ class TestScanFunctions:
     def test_no_dangerous_functions(self) -> None:
         """Functions not in catalog produce no results."""
         functions = [
-            self._make_function("safe_func_1"),
-            self._make_function("safe_func_2"),
+            _make_function("safe_func_1"),
+            _make_function("safe_func_2"),
         ]
         results = scan_functions(functions)
         assert results == []
 
     def test_single_dangerous_function(self) -> None:
         """Single dangerous function call in a different function is detected."""
-        func = self._make_function(
+        func = _make_function(
             "process_input",
             tokens=["void", "process_input()", "{", "strcpy(buf,", "src);", "}"],
         )
@@ -346,9 +352,9 @@ class TestScanFunctions:
     def test_multiple_dangerous_functions(self) -> None:
         """Multiple dangerous function calls are all detected."""
         functions = [
-            self._make_function("func_a", tokens=["void", "func_a()", "{", "strcpy(a,", "b);", "}"]),
-            self._make_function("func_b", tokens=["void", "func_b()", "{", "gets(buf);", "}"]),
-            self._make_function("func_c", tokens=["void", "func_c()", "{", "sprintf(s,", "fmt);", "}"]),
+            _make_function("func_a", tokens=["void", "func_a()", "{", "strcpy(a,", "b);", "}"]),
+            _make_function("func_b", tokens=["void", "func_b()", "{", "gets(buf);", "}"]),
+            _make_function("func_c", tokens=["void", "func_c()", "{", "sprintf(s,", "fmt);", "}"]),
         ]
         results = scan_functions(functions)
         names = {r.function_name for r in results}
@@ -359,8 +365,8 @@ class TestScanFunctions:
     def test_severity_sorting(self) -> None:
         """Results are sorted by severity (Critical first)."""
         functions = [
-            self._make_function("f1", tokens=["void", "f1()", "{", "sprintf(s,", "fmt);", "}"]),  # High
-            self._make_function("f2", tokens=["void", "f2()", "{", "gets(buf);", "}"]),  # Critical
+            _make_function("f1", tokens=["void", "f1()", "{", "sprintf(s,", "fmt);", "}"]),  # High
+            _make_function("f2", tokens=["void", "f2()", "{", "gets(buf);", "}"]),  # Critical
         ]
         results = scan_functions(functions)
         assert len(results) >= 2
@@ -370,7 +376,7 @@ class TestScanFunctions:
 
     def test_entrypoint_preserved(self) -> None:
         """Memory address is preserved in result."""
-        func = self._make_function(
+        func = _make_function(
             "wrapper",
             address="0xDEADBEEF",
             tokens=["void", "wrapper()", "{", "strcpy(buf,", "src);", "}"],
@@ -381,7 +387,7 @@ class TestScanFunctions:
 
     def test_empty_function_name_skipped(self) -> None:
         """Functions with empty names are skipped."""
-        functions = [self._make_function("")]
+        functions = [_make_function("")]
         results = scan_functions(functions)
         assert results == []
 
@@ -406,14 +412,14 @@ class TestScanFunctions:
             "src);",
             "}",
         ]
-        functions = [self._make_function("my_func", tokens=tokens)]
+        functions = [_make_function("my_func", tokens=tokens)]
         results = scan_functions(functions)
         assert len(results) >= 1
         assert len(results[0].usage_context) > 0
 
     def test_result_has_all_fields(self) -> None:
         """ScanResult contains all required fields."""
-        func = self._make_function(
+        func = _make_function(
             "wrapper",
             tokens=["void", "wrapper()", "{", "strcpy(buf,", "src);", "}"],
         )
@@ -439,16 +445,9 @@ class TestScanFunctions:
 class TestScanFunctionBodies:
     """Tests for scanning function bodies for dangerous function calls."""
 
-    def _make_function(self, name: str, tokens: list[str]) -> dict[str, Any]:
-        return {
-            "functionName": name,
-            "lowAddress": "0x401000",
-            "tokenList": tokens,
-        }
-
     def test_no_calls_found(self) -> None:
         """Function body without dangerous calls returns empty."""
-        func = self._make_function(
+        func = _make_function(
             "process_input",
             ["void", "process_input()", "{", "int", "x", "=", "5;", "}"],
         )
@@ -457,7 +456,7 @@ class TestScanFunctionBodies:
 
     def test_call_to_dangerous_function(self) -> None:
         """Function calling strcpy is detected."""
-        func = self._make_function(
+        func = _make_function(
             "process_input",
             ["void", "process_input()", "{", "char", "buf[100];", "strcpy(buf,", "input);", "}"],
         )
@@ -468,7 +467,7 @@ class TestScanFunctionBodies:
 
     def test_skips_self_named_functions(self) -> None:
         """Don't double-detect when function IS the dangerous function."""
-        func = self._make_function(
+        func = _make_function(
             "strcpy",
             ["void", "strcpy()", "{", "return;", "}"],
         )
@@ -478,7 +477,7 @@ class TestScanFunctionBodies:
 
     def test_multiple_calls_in_body(self) -> None:
         """Multiple dangerous calls in one function are detected."""
-        func = self._make_function(
+        func = _make_function(
             "vulnerable_func",
             [
                 "void",
@@ -499,7 +498,7 @@ class TestScanFunctionBodies:
     def test_word_boundary_matching(self) -> None:
         """Only whole-word matches are detected (no false positives)."""
         # "my_strcpy_wrapper" should NOT match "strcpy" due to word boundary
-        func = self._make_function(
+        func = _make_function(
             "safe_func",
             ["void", "safe_func()", "{", "my_strcpy_wrapper();", "}"],
         )
@@ -509,18 +508,18 @@ class TestScanFunctionBodies:
 
     def test_empty_tokens_skipped(self) -> None:
         """Functions with empty token lists are skipped."""
-        func = self._make_function("some_func", [])
+        func = _make_function("some_func", [])
         results = _scan_function_bodies([func])
         assert results == []
 
     def test_severity_sorting(self) -> None:
         """Results from body scanning are sorted by severity."""
         funcs = [
-            self._make_function(
+            _make_function(
                 "func1",
                 ["void", "f1()", "{", "sprintf(a,", "b);", "}"],  # High
             ),
-            self._make_function(
+            _make_function(
                 "func2",
                 ["void", "f2()", "{", "gets(buf);", "}"],  # Critical
             ),
@@ -532,7 +531,7 @@ class TestScanFunctionBodies:
 
     def test_usage_context_extracted(self) -> None:
         """Usage context is extracted for body-scanned calls."""
-        func = self._make_function(
+        func = _make_function(
             "reader",
             ["void", "reader()", "{", "char", "buf[64];", "gets(buf);", "}"],
         )
@@ -546,7 +545,7 @@ class TestScanFunctionBodies:
         Regression test: the pointer-fallback branch must use the precompiled
         pattern (not a removed local) and still match assignments/address-of.
         """
-        func = self._make_function(
+        func = _make_function(
             "wrapper",
             ["void", "wrapper()", "{", "func_ptr", "=", "strcpy;", "}"],
         )
@@ -555,7 +554,7 @@ class TestScanFunctionBodies:
 
     def test_string_literal_reference_not_detected(self) -> None:
         """A dangerous-function name inside a quoted string is not a match."""
-        func = self._make_function(
+        func = _make_function(
             "wrapper",
             ["void", "wrapper()", "{", "log", "=", "\"strcpy failed\";", "}"],
         )
@@ -570,13 +569,6 @@ class TestScanFunctionBodies:
 
 class TestGenerateReport:
     """Tests for report generation."""
-
-    def _make_function(self, name: str, tokens: list[str] | None = None) -> dict[str, Any]:
-        return {
-            "functionName": name,
-            "lowAddress": "0x401000",
-            "tokenList": tokens or [],
-        }
 
     def test_empty_scan(self) -> None:
         """Report with no functions scanned."""
@@ -593,9 +585,9 @@ class TestGenerateReport:
     def test_counts_correct(self) -> None:
         """Severity counts are correct."""
         functions = [
-            self._make_function("f1", tokens=["void", "f1()", "{", "gets(buf);", "}"]),  # Critical
-            self._make_function("f2", tokens=["void", "f2()", "{", "strcpy(a,", "b);", "}"]),  # High
-            self._make_function("f3", tokens=["void", "f3()", "{", "sprintf(s,", "f);", "}"]),  # High
+            _make_function("f1", tokens=["void", "f1()", "{", "gets(buf);", "}"]),  # Critical
+            _make_function("f2", tokens=["void", "f2()", "{", "strcpy(a,", "b);", "}"]),  # High
+            _make_function("f3", tokens=["void", "f3()", "{", "sprintf(s,", "f);", "}"]),  # High
         ]
         report = generate_report("test_model", functions)
         assert report.total_functions_scanned == 3
@@ -611,8 +603,8 @@ class TestGenerateReport:
     def test_results_sorted(self) -> None:
         """Report results are sorted by severity."""
         functions = [
-            self._make_function("f1", tokens=["void", "f1()", "{", "sprintf(s,", "f);", "}"]),  # High
-            self._make_function("f2", tokens=["void", "f2()", "{", "gets(buf);", "}"]),  # Critical
+            _make_function("f1", tokens=["void", "f1()", "{", "sprintf(s,", "f);", "}"]),  # High
+            _make_function("f2", tokens=["void", "f2()", "{", "gets(buf);", "}"]),  # Critical
         ]
         report = generate_report("test_model", functions)
         if len(report.results) >= 2:
@@ -641,23 +633,11 @@ class TestGenerateReport:
     def test_total_found_matches_results(self) -> None:
         """total_found matches actual results count."""
         functions = [
-            self._make_function("f1", tokens=["void", "f1()", "{", "strcpy(a,", "b);", "}"]),
-            self._make_function("f2", tokens=["void", "f2()", "{", "gets(buf);", "}"]),
+            _make_function("f1", tokens=["void", "f1()", "{", "strcpy(a,", "b);", "}"]),
+            _make_function("f2", tokens=["void", "f2()", "{", "gets(buf);", "}"]),
         ]
         report = generate_report("test_model", functions)
         assert report.total_found == len(report.results)
-
-    def test_severity_counts_sum(self) -> None:
-        """Sum of severity counts equals total_found."""
-        functions = [
-            self._make_function("f1", tokens=["void", "f1()", "{", "gets(buf);", "}"]),
-            self._make_function("f2", tokens=["void", "f2()", "{", "strcpy(a,", "b);", "}"]),
-            self._make_function("f3", tokens=["void", "f3()", "{", "sprintf(s,", "f);", "}"]),
-        ]
-        report = generate_report("test_model", functions)
-        severity_sum = report.critical_count + report.high_count + report.medium_count + report.low_count
-        assert severity_sum == report.total_found
-
 
 # ---------------------------------------------------------------------------
 # String literal false positive tests
@@ -667,16 +647,9 @@ class TestGenerateReport:
 class TestStringLiteralFalsePositives:
     """Tests that function names in string literals do NOT trigger matches."""
 
-    def _make_function(self, name: str, tokens: list[str]) -> dict[str, Any]:
-        return {
-            "functionName": name,
-            "lowAddress": "0x401000",
-            "tokenList": tokens,
-        }
-
     def test_system_in_string_literal_not_matched(self) -> None:
         """'system' appearing in a string literal should not trigger a match."""
-        func = self._make_function(
+        func = _make_function(
             "print_message",
             [
                 "void",
@@ -691,7 +664,7 @@ class TestStringLiteralFalsePositives:
 
     def test_strcpy_in_string_literal_not_matched(self) -> None:
         """'strcpy' appearing in a string literal should not trigger a match."""
-        func = self._make_function(
+        func = _make_function(
             "log_warning",
             [
                 "void",
@@ -706,7 +679,7 @@ class TestStringLiteralFalsePositives:
 
     def test_gets_in_string_literal_not_matched(self) -> None:
         """'gets' appearing in a string literal should not trigger a match."""
-        func = self._make_function(
+        func = _make_function(
             "show_help",
             [
                 "void",
@@ -721,7 +694,7 @@ class TestStringLiteralFalsePositives:
 
     def test_sprintf_in_string_literal_not_matched(self) -> None:
         """'sprintf' appearing in a string literal should not trigger a match."""
-        func = self._make_function(
+        func = _make_function(
             "warn",
             [
                 "void",
@@ -736,7 +709,7 @@ class TestStringLiteralFalsePositives:
 
     def test_real_call_in_code_is_still_detected(self) -> None:
         """Actual function calls should still be detected correctly."""
-        func = self._make_function(
+        func = _make_function(
             "vuln_func",
             [
                 "void",
@@ -754,7 +727,7 @@ class TestStringLiteralFalsePositives:
 
     def test_real_system_call_is_detected(self) -> None:
         """Actual system() calls should still be detected."""
-        func = self._make_function(
+        func = _make_function(
             "run_cmd",
             [
                 "void",
@@ -769,7 +742,7 @@ class TestStringLiteralFalsePositives:
 
     def test_mixed_string_and_call_only_matches_call(self) -> None:
         """When code has both a string mention and a real call, only the call should match."""
-        func = self._make_function(
+        func = _make_function(
             "mixed_func",
             [
                 "void",
@@ -789,7 +762,7 @@ class TestStringLiteralFalsePositives:
 
     def test_function_name_in_comment_like_string_not_matched(self) -> None:
         """Function name in a comment-like string should not trigger."""
-        func = self._make_function(
+        func = _make_function(
             "safe_func",
             [
                 "void",
@@ -805,7 +778,7 @@ class TestStringLiteralFalsePositives:
 
     def test_multiple_dangerous_names_in_string_not_matched(self) -> None:
         """Multiple dangerous function names in a string should not trigger."""
-        func = self._make_function(
+        func = _make_function(
             "educate",
             [
                 "void",

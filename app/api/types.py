@@ -10,7 +10,12 @@ ACCEPT_TYPE: str = "text/html"
 
 
 class TaskType(StrEnum):
-    """Types of analysis tasks that can be performed on a binary."""
+    """Types of analysis tasks that can be performed on a binary.
+
+    Note: behavioral scans are intentionally synchronous (executed inline by the
+    behavioral-scans endpoint) and therefore have no ``TaskType`` member and no
+    background runner in ``task_runners.py``.
+    """
 
     CODE_REUSE = "code_reuse"
     DANGEROUS_FUNCTIONS = "dangerous_functions"
