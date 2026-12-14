@@ -28,4 +28,3 @@ logging:
     enabled: true
     header_name: X-Request-ID
 max_file_size_mb: 100
-prediction_probability_threshold: 50.0

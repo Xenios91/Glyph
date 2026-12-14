@@ -191,6 +191,7 @@ class PredictionService:
         prediction_request: "PredictionRequest",
         predictions: list[str],
         prediction_probabilities: list[Any] | None = None,
+        confidence_cutoff: float | None = None,
     ) -> None:
         """Merge predictions with functions and persist to database.
 
@@ -199,31 +200,51 @@ class PredictionService:
         function dict, and the task's average confidence is denormalized onto
         the prediction row for lightweight list queries.
 
+        Functions whose confidence falls below the cutoff are excluded before
+        persistence, so sub-threshold predictions never reach the database, the
+        API responses, or the UI. Functions with a missing confidence (None)
+        are always kept: a missing score is not a below-threshold score, and
+        dropping them would lose data if probability capture fails.
+
         Args:
             prediction_request: The prediction request containing functions.
             predictions: List of predicted labels.
             prediction_probabilities: Optional list of per-class probability
                 rows (each row sums to 100), aligned with *predictions*.
+            confidence_cutoff: Optional 0-100 confidence cutoff; functions with
+                a captured confidence below it are excluded. When None, the
+                default cutoff from the pipeline is applied.
 
         """
+        # Imported lazily to avoid a module-level dependency on the processing
+        # layer (PLC0415): app.processing.steps does not import this service.
+        from app.processing.steps import DEFAULT_CONFIDENCE_CUTOFF
+
         functions: list[dict[str, Any]] = prediction_request.get_functions() or []
         task_name = prediction_request.task_name
 
         if functions and len(functions) == len(predictions):
+            # ``is None`` (not ``or``) so an explicit cutoff of 0 is honored.
+            threshold = confidence_cutoff if confidence_cutoff is not None else DEFAULT_CONFIDENCE_CUTOFF
+            kept_functions: list[dict[str, Any]] = []
             confidences: list[float] = []
             for ctr, function in enumerate(functions):
+                confidence = _function_confidence(prediction_probabilities, ctr)
+                # Exclude only scored functions below the cutoff; missing
+                # scores (None) are kept to preserve legacy behavior.
+                if confidence is not None and confidence < threshold:
+                    continue
                 updated_function = function.copy()
                 updated_function["prediction"] = predictions[ctr]
-                confidence = _function_confidence(prediction_probabilities, ctr)
                 if confidence is not None:
                     updated_function["confidence"] = confidence
                     confidences.append(confidence)
-                functions[ctr] = updated_function
+                kept_functions.append(updated_function)
             avg_confidence = round(sum(confidences) / len(confidences), 2) if confidences else None
             await PredictionRepository.save(
                 task_name,
                 prediction_request.model_name,
-                functions,
+                kept_functions,
                 user_id=prediction_request.user_id,
                 avg_confidence=avg_confidence,
             )

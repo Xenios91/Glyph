@@ -66,13 +66,6 @@ class LLMConfig(BaseModel):
 class GlyphSettings(BaseSettings):
     """Pydantic-based configuration for Glyph application."""
 
-    prediction_probability_threshold: float = Field(
-        default=50.0,
-        ge=0,
-        le=100,
-        description="Minimum probability threshold for predictions (0-100)",
-    )
-
     max_file_size_mb: int = Field(default=512, ge=1, le=2048, description="Maximum file size for uploads in MB")
 
     cpu_cores: int = Field(default=2, ge=1, le=32, description="Number of CPU cores for processing")

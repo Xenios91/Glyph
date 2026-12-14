@@ -981,6 +981,58 @@ class TestPredictionsRouter:
 
     @patch("app.services.prediction_service.PredictionRepository")
     @patch("app.processing.pipeline_configs.ML_PREDICTION_ONLY_PIPELINE")
+    def test_execute_prediction_applies_default_cutoff_filtering(
+        self,
+        mock_pipeline: Any,
+        mock_pred_repo: Any,
+    ) -> None:
+        """Legacy path forwards no cutoff, so the default (50.0) filtering applies.
+
+        ``_execute_prediction`` never sets a per-prediction cutoff, so the service
+        falls back to ``DEFAULT_CONFIDENCE_CUTOFF`` and excludes sub-threshold
+        functions before persistence.
+        """
+        from app.api.v1.endpoints.predictions import _execute_prediction  # pyright: ignore[reportPrivateUsage]
+        from app.processing.pipeline import PipelineContext
+        from app.processing.steps import DEFAULT_CONFIDENCE_CUTOFF
+
+        assert DEFAULT_CONFIDENCE_CUTOFF == 50.0
+        mock_pred_repo.save = AsyncMock()
+
+        mock_result = PipelineContext(
+            uuid="test-uuid",
+            binary_path="",
+            pipeline_type="ml_prediction",
+        )
+        mock_result.set("predictions", ["malicious", "benign"])
+        # 3-class rows so a max can sit below 50.0: f1 max 60.0 (kept), f2 max 40.0 (dropped).
+        mock_result.set("prediction_probabilities", [[60.0, 20.0, 20.0], [40.0, 30.0, 30.0]])
+
+        mock_pipeline.execute = AsyncMock(return_value=mock_result)
+
+        pred_request = Mock()
+        pred_request.uuid = "test-uuid"
+        pred_request.model_name = "test_model"
+        pred_request.task_name = "test_task"
+        pred_request.get_functions.return_value = [
+            {"functionName": "f1", "tokens": ["int", "main"]},
+            {"functionName": "f2", "tokens": ["void", "helper"]},
+        ]
+
+        import asyncio
+
+        asyncio.run(_execute_prediction(pred_request))
+
+        mock_pred_repo.save.assert_called_once()
+        save_args = mock_pred_repo.save.call_args
+        saved_functions = save_args.args[2]
+        # Only the function at/above the default cutoff is persisted.
+        assert [f["functionName"] for f in saved_functions] == ["f1"]
+        assert saved_functions[0]["confidence"] == 60.0
+        assert save_args.kwargs["avg_confidence"] == 60.0
+
+    @patch("app.services.prediction_service.PredictionRepository")
+    @patch("app.processing.pipeline_configs.ML_PREDICTION_ONLY_PIPELINE")
     def test_execute_prediction_without_probabilities_has_no_confidence(
         self,
         mock_pipeline: Any,

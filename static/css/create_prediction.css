@@ -34,6 +34,70 @@
     margin-bottom: 1.5rem;
 }
 
+/* Screen-reader-only text (visually hidden but accessible) */
+#create-prediction-box .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Confidence Cutoff control group (mirrors config page slider layout) */
+#create-prediction-box .control-group {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0.5rem 0;
+}
+
+#create-prediction-box .slider-wrapper {
+    flex: 1;
+    min-width: 0;
+}
+
+#create-prediction-box .value-display {
+    font-family: var(--font-display, 'Orbitron', monospace);
+    font-size: 0.75rem;
+    min-width: 80px;
+    text-align: right;
+    background: var(--bg, #0a0e17);
+    border: 2px solid var(--cyan-dim, rgba(0, 240, 255, 0.4));
+    padding: 0.4rem 0.6rem;
+    letter-spacing: 0.05em;
+}
+
+#create-prediction-box .value-display.is-cyan {
+    color: var(--cyan, #00f0ff);
+    border-color: var(--cyan-dim, rgba(0, 240, 255, 0.4));
+}
+
+#create-prediction-box .precision-input-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px dashed var(--border-color, rgba(0, 240, 255, 0.1));
+}
+
+#create-prediction-box .precision-input {
+    flex: 1;
+    max-width: 150px;
+}
+
+#create-prediction-box .unit-label {
+    font-family: var(--font-display, 'Orbitron', monospace);
+    font-size: 0.75rem;
+    color: var(--text-muted, #8892b0);
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+
 /* Submit Section */
 .submit-section {
     text-align: center;

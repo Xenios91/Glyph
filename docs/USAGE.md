@@ -216,7 +216,7 @@ After the training task completes, the `malware_detector` model can classify fun
 3. Select the uploaded binary and the **Model Name** of a previously trained model, enter a **Task Name** for the prediction task, then submit — this queues an `ml_prediction` task
 4. After processing, view the prediction results on the **Predictions** page
 
-Each function in the analyzed binary will be classified with a probability score. Functions exceeding the configured `prediction_probability_threshold` (default: 50%) will be highlighted.
+Each function in the analyzed binary will be classified with a probability score. Functions whose maximum class probability falls below the selected confidence cutoff (default: 50%, adjustable per prediction on the Create Prediction page) are labeled `Unknown`.
 
 ### Browsing Functions
 
@@ -690,7 +690,6 @@ Glyph is configured via [`config.yml`](../config.yml). The following settings ar
 |---------|------|---------|-------------|
 | `cpu_cores` | int | `2` | Number of CPU cores for processing (1–32; the `/save` endpoint additionally caps at the machine's core count) |
 | `max_file_size_mb` | int | `512` | Maximum upload file size in MB (1–2048) |
-| `prediction_probability_threshold` | float | `50.0` | Minimum confidence threshold for predictions (0–100) |
 | `jwt_secret_key` | string | `change-me-in-production` | Secret key for JWT token signing |
 | `jwt_algorithm` | string | `HS256` | JWT signing algorithm |
 | `access_token_expire_minutes` | int | `15` | Access token lifetime in minutes |

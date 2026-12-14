@@ -162,7 +162,6 @@ logging:
     app.processing: DEBUG
     uvicorn: INFO
 max_file_size_mb: 512
-prediction_probability_threshold: 50.0
 ```
 
 The `llm` block is optional and disabled by default. It configures the OpenAI-compatible endpoint used for LLM-assisted analysis of dangerous function findings. Individual users can override these global defaults with their own endpoint settings from the **Profile → LLM** tab. The full field reference is available in [docs/DANGEROUS_FUNCTIONS.md](docs/DANGEROUS_FUNCTIONS.md).

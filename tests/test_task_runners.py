@@ -199,6 +199,39 @@ class TestRunMlTask:
         mock_train_pipeline.execute.assert_not_awaited()
         assert TaskManager.get_status("uuid-pred") == "completed"
 
+    @pytest.mark.asyncio
+    async def test_run_ml_task_prediction_forwards_confidence_cutoff(self) -> None:
+        """run_ml_task must forward confidence_cutoff to save_prediction_functions."""
+        TaskManager.register_task("uuid-cutoff", "starting")
+        result_ctx = PipelineContext(uuid="uuid-cutoff", binary_path="")
+        result_ctx.set(
+            "filtered_functions",
+            [{"functionName": "f1", "tokenList": ["int", "main"]}],
+        )
+        result_ctx.set("predictions", ["malicious"])
+        result_ctx.set("prediction_probabilities", [[90.0, 10.0]])
+        mock_pred_pipeline = _mock_pipeline(result_ctx)
+
+        with (
+            patch("app.processing.pipeline_configs.PREDICTION_FROM_DB_PIPELINE", mock_pred_pipeline),
+            patch.object(task_runners.PredictionService, "save_prediction_functions", new=AsyncMock()) as mock_save,
+            _patch_finally(),
+        ):
+            await task_runners.run_ml_task(
+                1,
+                "uuid-cutoff",
+                TaskType.ML_PREDICTION,
+                "t",
+                "model",
+                None,
+                user_id=1,
+                confidence_cutoff=75.0,
+            )
+
+        mock_save.assert_awaited_once()
+        assert mock_save.call_args.kwargs["confidence_cutoff"] == 75.0
+        assert TaskManager.get_status("uuid-cutoff") == "completed"
+
 
 # ---------------------------------------------------------------------------
 # run_similarity_computation_task

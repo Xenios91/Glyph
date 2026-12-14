@@ -41,6 +41,12 @@
                         <td data-label="EntryPoint">0x{{ functionInfo["lowAddress"] }}</td>
                         <td class="chevron-cell" data-label="VIEW" aria-hidden="true"><span class="row-chevron">&#8250;</span></td>
                     </tr>
+                    {% else %}
+                    <tr class="empty-row">
+                        <td colspan="3" class="empty-state-message" data-label="No functions">
+                            No functions met the confidence cutoff for this prediction.
+                        </td>
+                    </tr>
                     {% endfor %}
                 </tbody>
             </table>

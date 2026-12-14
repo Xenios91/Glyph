@@ -259,6 +259,7 @@ async def run_ml_task(
     ml_class_type: str | None = None,
     captured_ctx: CapturedContext | None = None,
     user_id: int | None = None,
+    confidence_cutoff: float | None = None,
 ) -> None:
     """Execute ML training or prediction pipeline.
 
@@ -274,6 +275,9 @@ async def run_ml_task(
         ml_class_type: Classification type (for training).
         captured_ctx: Captured request context.
         user_id: ID of the user who initiated the task (None for anonymous/legacy).
+        confidence_cutoff: Optional 0-100 probability cutoff for predictions.
+            Only used for ml_prediction tasks; when None, PredictStep falls
+            back to its default cutoff.
 
     """
     from app.processing.pipeline import PipelineContext
@@ -294,6 +298,9 @@ async def run_ml_task(
             },
         )
         context.set("binary_id", binary_id)
+
+        if task_type == TaskType.ML_PREDICTION and confidence_cutoff is not None:
+            context.set("confidence_cutoff", confidence_cutoff)
 
         if task_type == TaskType.ML_TRAINING:
             from app.processing.pipeline_configs import TRAINING_FROM_DB_PIPELINE
@@ -365,6 +372,7 @@ async def run_ml_task(
                             prediction_request,
                             predictions,
                             prediction_probabilities=result.get("prediction_probabilities"),
+                            confidence_cutoff=confidence_cutoff,
                         )
                         logger.info(
                             "Predictions saved for task '{}' ({} predictions)",
