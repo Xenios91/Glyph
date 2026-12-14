@@ -38,7 +38,7 @@
      */
     async function loadResults() {
         try {
-            var response = await authenticatedFetch('/api/v1/tasks/' + taskUuid + '/results', {
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/' + taskUuid + '/results', {
                 headers: { 'Accept': 'application/json' }
             });
 
@@ -98,7 +98,7 @@
     function renderCodeReuseResults(result) {
         var subtitle = document.getElementById('result-subtitle');
         if (subtitle) {
-            subtitle.textContent = 'Source: ' + escapeHtml(result.source_binary_name || 'Unknown') +
+            subtitle.textContent = 'Source: ' + window.Glyph.common.escapeHtml(result.source_binary_name || 'Unknown') +
                 ' | Task: ' + taskUuid;
         }
 
@@ -173,7 +173,7 @@
     function renderDangerousFunctionsResults(result) {
         var subtitle = document.getElementById('result-subtitle');
         if (subtitle) {
-            subtitle.textContent = 'Binary: ' + escapeHtml(result.binary_name || result.model_name || 'Unknown') +
+            subtitle.textContent = 'Binary: ' + window.Glyph.common.escapeHtml(result.binary_name || result.model_name || 'Unknown') +
                 ' | Task: ' + taskUuid;
         }
 
@@ -236,35 +236,35 @@
     function renderScanResultBlock(scan, idx) {
         var severityClass = getSeverityClass(scan.severity);
         var contextLines = (scan.usage_context || []).map(function (line) {
-            return '<code class="usage-line">' + escapeHtml(line) + '</code>';
+            return '<code class="usage-line">' + window.Glyph.common.escapeHtml(line) + '</code>';
         }).join('');
 
         return '<div class="comparison-block">' +
             '<div class="comparison-header" role="button" tabindex="0" aria-expanded="false" data-comparison-idx="' + idx + '">' +
-                '<span class="comparison-title">' + escapeHtml(scan.function_name) +
-                    ' <span class="severity-badge ' + severityClass + '">' + escapeHtml(scan.severity) + '</span>' +
+                '<span class="comparison-title">' + window.Glyph.common.escapeHtml(scan.function_name) +
+                    ' <span class="severity-badge ' + severityClass + '">' + window.Glyph.common.escapeHtml(scan.severity) + '</span>' +
                 '</span>' +
                 '<span class="comparison-score">' +
-                    escapeHtml(scan.category) + ' | ' + escapeHtml(scan.cwe) +
+                    window.Glyph.common.escapeHtml(scan.category) + ' | ' + window.Glyph.common.escapeHtml(scan.cwe) +
                 '</span>' +
             '</div>' +
             '<div class="comparison-body" id="comparison-body-' + idx + '">' +
                 '<div class="scan-details">' +
                     '<div class="detail-row">' +
                         '<span class="detail-label">Containing Function:</span>' +
-                        '<span class="function-name">' + escapeHtml(scan.containing_function) + '</span>' +
+                        '<span class="function-name">' + window.Glyph.common.escapeHtml(scan.containing_function) + '</span>' +
                     '</div>' +
                     '<div class="detail-row">' +
                         '<span class="detail-label">Entrypoint:</span>' +
-                        '<code>' + escapeHtml(scan.entrypoint) + '</code>' +
+                        '<code>' + window.Glyph.common.escapeHtml(scan.entrypoint) + '</code>' +
                     '</div>' +
                     '<div class="detail-row">' +
                         '<span class="detail-label">Description:</span>' +
-                        '<span>' + escapeHtml(scan.description) + '</span>' +
+                        '<span>' + window.Glyph.common.escapeHtml(scan.description) + '</span>' +
                     '</div>' +
                     '<div class="detail-row">' +
                         '<span class="detail-label">Safe Alternative:</span>' +
-                        '<span class="safe-alternative">' + escapeHtml(scan.safe_alternative) + '</span>' +
+                        '<span class="safe-alternative">' + window.Glyph.common.escapeHtml(scan.safe_alternative) + '</span>' +
                     '</div>' +
                     (contextLines ?
                         '<div class="detail-row">' +
@@ -290,18 +290,18 @@
         var rows = matches.map(function (match, mi) {
             var mClass = getScoreClass(match.similarity_score);
             return '<tr>' +
-                '<td><span class="function-name">' + escapeHtml(match.source_function_name) + '</span></td>' +
-                '<td><span class="function-name">' + escapeHtml(match.target_function_name) + '</span></td>' +
+                '<td><span class="function-name">' + window.Glyph.common.escapeHtml(match.source_function_name) + '</span></td>' +
+                '<td><span class="function-name">' + window.Glyph.common.escapeHtml(match.target_function_name) + '</span></td>' +
                 '<td><span class="score-cell ' + mClass + '">' + (match.similarity_score * 100).toFixed(1) + '%</span></td>' +
                 '<td><button class="code-preview-btn" type="button" data-comp-idx="' + idx +
                     '" data-match-idx="' + mi +
-                    '" aria-label="View code comparison for ' + escapeHtml(match.source_function_name) + '">VIEW</button></td>' +
+                    '" aria-label="View code comparison for ' + window.Glyph.common.escapeHtml(match.source_function_name) + '">VIEW</button></td>' +
             '</tr>';
         }).join('');
 
         return '<div class="comparison-block">' +
             '<div class="comparison-header" role="button" tabindex="0" aria-expanded="false" data-comparison-idx="' + idx + '">' +
-                '<span class="comparison-title">' + escapeHtml(comp.target_binary_name) + '</span>' +
+                '<span class="comparison-title">' + window.Glyph.common.escapeHtml(comp.target_binary_name) + '</span>' +
                 '<span class="comparison-score ' + scoreClass + '">' +
                     (comp.overall_similarity * 100).toFixed(1) + '% similar (' + matches.length + ' matches)' +
                 '</span>' +

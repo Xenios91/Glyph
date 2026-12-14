@@ -356,10 +356,22 @@ class TestPredictionsRouter:
         assert "task_name" in data["data"]
         assert data["data"]["task_name"] == "test_task"
 
+    @patch("app.services.prediction_service.PredictionRepository")
+    @patch("app.api.v1.endpoints.predictions.PredictionRepository")
     @patch("app.api.v1.endpoints.predictions.FunctionRepository")
-    def test_get_prediction_details_retrieval_error(self, mock_func_repo: Any, predictions_client: Any) -> None:
+    def test_get_prediction_details_retrieval_error(
+        self,
+        mock_func_repo: Any,
+        mock_pred_repo: Any,
+        mock_service_pred_repo: Any,
+        predictions_client: Any,
+    ) -> None:
         """Test getting prediction details with retrieval error."""
         mock_func_repo.get = AsyncMock(side_effect=IndexError("Test error"))
+        mock_pred_repo.get_owner_by_task = AsyncMock(return_value=1)
+        mock_service_pred_repo.get_prediction_function = AsyncMock(
+            return_value={"tokens": "prediction tokens"},
+        )
         set_dependency_override(predictions_client, get_current_active_user, make_mock_user)
 
         response = predictions_client.get(
@@ -377,6 +389,57 @@ class TestPredictionsRouter:
         detail = data.get("detail", data)
         assert detail["success"] is False
         assert "RETRIEVAL_ERROR" in detail.get("error", {}).get("code", "")
+
+    @patch("app.services.prediction_service.PredictionRepository")
+    @patch("app.api.v1.endpoints.predictions.PredictionRepository")
+    @patch("app.api.v1.endpoints.predictions.FunctionRepository")
+    def test_get_prediction_details_lookup_by_predicted_label(
+        self,
+        mock_func_repo: Any,
+        mock_pred_repo: Any,
+        mock_service_pred_repo: Any,
+        predictions_client: Any,
+    ) -> None:
+        """The original function is looked up by the predicted label, not the URL name.
+
+        When the predicted binary differs from the training binary, the URL
+        carries the predicted binary's function name while the functions DB is
+        keyed by the training binary's name. The prediction row stores the
+        model's predicted label (a training-binary name) under "prediction".
+        The endpoint must use that label to locate the original function so
+        both binaries can be shown side by side.
+        """
+        mock_model_info = Mock()
+        mock_model_info.tokens = "original training tokens"
+        mock_model_info.user_id = 1
+        mock_func_repo.get = AsyncMock(return_value=mock_model_info)
+        mock_pred_repo.get_owner_by_task = AsyncMock(return_value=1)
+        # The prediction row carries a label that differs from the URL name.
+        mock_service_pred_repo.get_prediction_function = AsyncMock(
+            return_value={
+                "tokens": "predicted binary tokens",
+                "prediction": "original_func_name",
+            },
+        )
+        set_dependency_override(predictions_client, get_current_active_user, make_mock_user)
+
+        response = predictions_client.get(
+            "/predictions/getPredictionDetails",
+            params={
+                "task_name": "test_task",
+                "model_name": "test_model",
+                "function_name": "predicted_func_name",
+            },
+            headers={"Accept": "application/json"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        # The original function tokens (looked up by label) are returned.
+        assert "original training tokens" in data["data"]["model_tokens"]
+        assert "predicted binary tokens" in data["data"]["prediction_tokens"]
+        # The lookup used the predicted label, not the URL function name.
+        mock_func_repo.get.assert_awaited_once_with("test_model", "original_func_name")
 
     @patch("app.services.prediction_service.PredictionRepository")
     @patch("app.api.v1.endpoints.predictions.PredictionRepository")
@@ -607,36 +670,47 @@ class TestPredictionsRouter:
         assert "bad_task" in data["data"]["failed"]
         assert "failed to delete 1" in data["message"]
 
+    @patch("app.services.prediction_service.PredictionRepository")
     @patch("app.api.v1.endpoints.predictions.PredictionRepository")
     @patch("app.api.v1.endpoints.predictions.FunctionRepository")
-    def test_get_prediction_details_function_not_found(
+    def test_get_prediction_details_model_function_not_found(
         self,
         mock_func_repo: Any,
         mock_pred_repo: Any,
+        mock_service_pred_repo: Any,
         predictions_client: Any,
     ) -> None:
-        """Test getting prediction details when function doesn't exist."""
+        """Test getting prediction details when the model function doesn't exist.
+
+        The model function lookup is optional - the predicted binary may not be
+        the (or the same as) the binary used during model training, so the
+        function may not exist in the functions DB. Prediction details should
+        still be returned with a placeholder in place of the model tokens.
+        """
         mock_func_repo.get = AsyncMock(return_value=None)
-        mock_pred_repo.get_prediction_function = AsyncMock(return_value=None)
+        mock_pred_repo.get_owner_by_task = AsyncMock(return_value=1)
+        mock_service_pred_repo.get_prediction_function = AsyncMock(
+            return_value={
+                "tokens": "prediction tokens",
+            },
+        )
         set_dependency_override(predictions_client, get_current_active_user, make_mock_user)
 
-        with patch("app.api.v1.endpoints.predictions.format_code") as mock_format:
-            mock_format.return_value = ""
-            response = predictions_client.get(
-                "/predictions/getPredictionDetails",
-                params={
-                    "task_name": "test_task",
-                    "model_name": "test_model",
-                    "function_name": "missing_func",
-                },
-                headers={"Accept": "application/json"},
-            )
+        response = predictions_client.get(
+            "/predictions/getPredictionDetails",
+            params={
+                "task_name": "test_task",
+                "model_name": "test_model",
+                "function_name": "missing_func",
+            },
+            headers={"Accept": "application/json"},
+        )
 
-        assert response.status_code == 404
+        assert response.status_code == 200
         data = response.json()
-        detail = data.get("detail", data)
-        assert detail["success"] is False
-        assert "FUNCTION_NOT_FOUND" in detail.get("error", {}).get("code", "")
+        assert data["success"] is True
+        assert "Model function not found" in data["data"]["model_tokens"]
+        assert "prediction tokens" in data["data"]["prediction_tokens"]
 
     @patch("app.services.prediction_service.PredictionRepository")
     @patch("app.api.v1.endpoints.predictions.PredictionRepository")
@@ -811,9 +885,7 @@ class TestPredictionsRouter:
         )
         set_dependency_override(predictions_client, get_current_active_user, make_mock_user)
 
-        response = predictions_client.get(
-            "/predictions/getPredictionsList", params={"page": 2, "page_size": 10}
-        )
+        response = predictions_client.get("/predictions/getPredictionsList", params={"page": 2, "page_size": 10})
 
         assert response.status_code == 200
         # The endpoint must push pagination down to the service (no in-memory slice).
@@ -824,3 +896,123 @@ class TestPredictionsRouter:
         assert data["page_size"] == 10
         assert data["total_pages"] == 3
         assert [item["task_name"] for item in data["items"]] == ["t11", "t12"]
+
+    @patch("app.api.v1.endpoints.predictions.PredictionService")
+    def test_get_predictions_list_includes_avg_confidence(
+        self, mock_pred_repo: Any, predictions_client: Any
+    ) -> None:
+        """List items must expose avg_confidence (null for legacy rows)."""
+        mock_pred_repo.get_predictions_list = AsyncMock(
+            return_value=(
+                [
+                    {
+                        "task_name": "t1",
+                        "model_name": "m",
+                        "function_count": 3,
+                        "avg_confidence": 87.5,
+                    },
+                    {
+                        "task_name": "t2",
+                        "model_name": "m",
+                        "function_count": 1,
+                        "avg_confidence": None,
+                    },
+                ],
+                2,
+            )
+        )
+        set_dependency_override(predictions_client, get_current_active_user, make_mock_user)
+
+        response = predictions_client.get("/predictions/getPredictionsList")
+
+        assert response.status_code == 200
+        items = response.json()["data"]["items"]
+        assert items[0]["task_name"] == "t1"
+        assert items[0]["avg_confidence"] == 87.5
+        assert items[0]["function_count"] == 3
+        assert items[1]["task_name"] == "t2"
+        assert items[1]["avg_confidence"] is None
+
+    @patch("app.services.prediction_service.PredictionRepository")
+    @patch("app.processing.pipeline_configs.ML_PREDICTION_ONLY_PIPELINE")
+    def test_execute_prediction_stores_confidence(
+        self,
+        mock_pipeline: Any,
+        mock_pred_repo: Any,
+    ) -> None:
+        """Pipeline probabilities must become per-function confidence + task average."""
+        from app.api.v1.endpoints.predictions import _execute_prediction  # pyright: ignore[reportPrivateUsage]
+        from app.processing.pipeline import PipelineContext
+
+        mock_pred_repo.save = AsyncMock()
+
+        mock_result = PipelineContext(
+            uuid="test-uuid",
+            binary_path="",
+            pipeline_type="ml_prediction",
+        )
+        mock_result.set("predictions", ["malicious", "benign"])
+        mock_result.set("prediction_probabilities", [[95.0, 5.0], [10.0, 90.0]])
+
+        mock_pipeline.execute = AsyncMock(return_value=mock_result)
+
+        pred_request = Mock()
+        pred_request.uuid = "test-uuid"
+        pred_request.model_name = "test_model"
+        pred_request.task_name = "test_task"
+        pred_request.get_functions.return_value = [
+            {"functionName": "f1", "tokens": ["int", "main"]},
+            {"functionName": "f2", "tokens": ["void", "helper"]},
+        ]
+
+        import asyncio
+
+        asyncio.run(_execute_prediction(pred_request))
+
+        mock_pred_repo.save.assert_called_once()
+        save_args = mock_pred_repo.save.call_args
+        # save(task_name, model_name, functions, user_id=..., avg_confidence=...)
+        saved_functions = save_args.args[2]
+        assert saved_functions[0]["prediction"] == "malicious"
+        assert saved_functions[0]["confidence"] == 95.0
+        assert saved_functions[1]["prediction"] == "benign"
+        assert saved_functions[1]["confidence"] == 90.0
+        assert save_args.kwargs["avg_confidence"] == 92.5
+
+    @patch("app.services.prediction_service.PredictionRepository")
+    @patch("app.processing.pipeline_configs.ML_PREDICTION_ONLY_PIPELINE")
+    def test_execute_prediction_without_probabilities_has_no_confidence(
+        self,
+        mock_pipeline: Any,
+        mock_pred_repo: Any,
+    ) -> None:
+        """When the pipeline captures no probabilities, functions stay confidence-free."""
+        from app.api.v1.endpoints.predictions import _execute_prediction  # pyright: ignore[reportPrivateUsage]
+        from app.processing.pipeline import PipelineContext
+
+        mock_pred_repo.save = AsyncMock()
+
+        mock_result = PipelineContext(
+            uuid="test-uuid",
+            binary_path="",
+            pipeline_type="ml_prediction",
+        )
+        mock_result.set("predictions", ["malicious"])
+
+        mock_pipeline.execute = AsyncMock(return_value=mock_result)
+
+        pred_request = Mock()
+        pred_request.uuid = "test-uuid"
+        pred_request.model_name = "test_model"
+        pred_request.task_name = "test_task"
+        pred_request.get_functions.return_value = [{"functionName": "f1", "tokens": ["int", "main"]}]
+
+        import asyncio
+
+        asyncio.run(_execute_prediction(pred_request))
+
+        mock_pred_repo.save.assert_called_once()
+        save_args = mock_pred_repo.save.call_args
+        saved_functions = save_args.args[2]
+        assert "confidence" not in saved_functions[0]
+        assert save_args.kwargs["avg_confidence"] is None

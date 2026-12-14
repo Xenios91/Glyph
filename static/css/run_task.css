@@ -15,28 +15,7 @@
    gap: var(--space-lg);
 }
 
-.blue-bg {
-   background: transparent;
-}
-
-/* ── Page Header ────────────────────────────────────────────── */
-.page-header {
-    text-align: center;
-    margin: var(--space-xl) var(--space-md);
-}
-
-.page-header .title {
-    font-family: var(--font-display);
-    font-size: var(--text-xl);
-    color: var(--cyan);
-    margin-bottom: var(--space-sm);
-}
-
-.page-header .subtitle {
-    font-family: var(--font-body);
-    font-size: var(--text-sm);
-    color: var(--text-dim);
-}
+/* Page header styles are defined globally in layout/page.css */
 
 /* ── Info Container ─────────────────────────────────────────── */
 #binary-info {

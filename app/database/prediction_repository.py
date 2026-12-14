@@ -165,7 +165,9 @@ class PredictionRepository:
 
         Returns:
             A list of dicts with keys ``task_name``, ``model_name``,
-            ``function_count`` and ``user_id``, ordered by task name.
+            ``function_count``, ``avg_confidence`` and ``user_id``, ordered by
+            task name. ``avg_confidence`` is None for legacy rows saved before
+            confidence was captured.
 
         """
         session: AsyncSession = await get_async_session("predictions")
@@ -176,6 +178,7 @@ class PredictionRepository:
                     Prediction.task_name,
                     Prediction.model_name,
                     Prediction.function_count,
+                    Prediction.avg_confidence,
                     Prediction.user_id,
                 )
                 .where(where)
@@ -190,6 +193,7 @@ class PredictionRepository:
                     "task_name": row.task_name,
                     "model_name": row.model_name,
                     "function_count": row.function_count or 0,
+                    "avg_confidence": row.avg_confidence,
                     "user_id": row.user_id,
                 }
                 for row in result.all()
@@ -251,7 +255,13 @@ class PredictionRepository:
             await close_async_session(session)
 
     @staticmethod
-    async def save(name: str, model_name: str, functions: list[Any], user_id: int | None = None) -> None:
+    async def save(
+        name: str,
+        model_name: str,
+        functions: list[Any],
+        user_id: int | None = None,
+        avg_confidence: float | None = None,
+    ) -> None:
         """Save or update predictions in the database.
 
         Uses SQLAlchemy 2.0's on_conflict_do_update() for an efficient upsert in
@@ -264,6 +274,9 @@ class PredictionRepository:
             model_name: Name of the model used.
             functions: List of function predictions to save.
             user_id: Owner of the prediction (None for legacy/unowned).
+            avg_confidence: Average per-function model confidence (0-100
+                percentage) for the task, or None when confidence was not
+                captured (legacy rows surface as "—" in the UI).
 
         """
         session: AsyncSession = await get_async_session("predictions")
@@ -278,6 +291,7 @@ class PredictionRepository:
                 model_name=model_name,
                 functions_data=functions_serialized,
                 function_count=len(functions),
+                avg_confidence=avg_confidence,
                 user_id=user_id,
                 created_at=now,
                 modified_at=now,
@@ -290,6 +304,7 @@ class PredictionRepository:
                 set_={
                     Prediction.functions_data: ins.excluded.functions_data,
                     Prediction.function_count: ins.excluded.function_count,
+                    Prediction.avg_confidence: ins.excluded.avg_confidence,
                     Prediction.modified_at: ins.excluded.modified_at,
                 },
             )

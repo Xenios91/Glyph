@@ -26,22 +26,6 @@ class ValidationError(Exception):
         super().__init__(message)
 
 
-class ModelNotFoundError(Exception):
-    """Raised when a model is not found."""
-
-    def __init__(self, model_name: str) -> None:
-        self.model_name = model_name
-        super().__init__(f"Model '{model_name}' not found")
-
-
-class TaskNameExistsError(Exception):
-    """Raised when task name is not unique."""
-
-    def __init__(self, task_name: str) -> None:
-        self.task_name = task_name
-        super().__init__(f"Task name '{task_name}' already exists")
-
-
 class PredictionNotFoundError(Exception):
     """Raised when a prediction is not found."""
 

@@ -185,6 +185,12 @@ _PREDICTION_COUNT_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("predictions", "function_count", "INTEGER NOT NULL DEFAULT 0"),
 )
 
+# (table_name, column_name, sql_type) for the denormalized average-confidence
+# column added after the lightweight-list feature.
+_PREDICTION_CONFIDENCE_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("predictions", "avg_confidence", "FLOAT"),
+)
+
 
 async def _ensure_prediction_count_columns(engine: AsyncEngine) -> None:
     """Add the ``function_count`` column to pre-existing predictions tables.
@@ -194,6 +200,18 @@ async def _ensure_prediction_count_columns(engine: AsyncEngine) -> None:
     column here with a raw ``ALTER TABLE`` guarded by a column-existence check.
     """
     await _ensure_columns(engine, _PREDICTION_COUNT_COLUMNS)
+
+
+async def _ensure_prediction_confidence_columns(engine: AsyncEngine) -> None:
+    """Add the ``avg_confidence`` column to pre-existing predictions tables.
+
+    ``create_all`` never alters existing tables, so deployments that already
+    have the table (from before the confidence feature) get the new column
+    here with a raw ``ALTER TABLE`` guarded by a column-existence check. The
+    column is nullable: legacy rows have no captured confidence and surface
+    as "—" in the UI.
+    """
+    await _ensure_columns(engine, _PREDICTION_CONFIDENCE_COLUMNS)
 
 
 # (table_name, column_name, sql_type) for the batch taint-analysis results
@@ -262,6 +280,7 @@ _PREDICTION_COLUMNS: tuple[str, ...] = (
     "modified_at",
     "user_id",
     "function_count",
+    "avg_confidence",
 )
 
 _PREDICTION_NEW_DDL = (
@@ -274,6 +293,7 @@ _PREDICTION_NEW_DDL = (
     "modified_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
     "user_id INTEGER, "
     "function_count INTEGER NOT NULL DEFAULT 0, "
+    "avg_confidence FLOAT, "
     "PRIMARY KEY (id), "
     "CONSTRAINT uq_predictions_task_model_user UNIQUE (task_name, model_name, user_id)"
     ")"
@@ -640,6 +660,8 @@ async def init_async_databases() -> None:
         await _ensure_llm_verdict_columns(async_engines[name])
         # Denormalized prediction function count for lightweight list queries.
         await _ensure_prediction_count_columns(async_engines[name])
+        # Denormalized average model confidence for lightweight list queries.
+        await _ensure_prediction_confidence_columns(async_engines[name])
         # Batch taint-analysis results for scan reports.
         await _ensure_taint_json_columns(async_engines[name])
         # Per-user prediction unique constraint (table rebuild for SQLite).

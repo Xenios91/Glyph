@@ -16,10 +16,10 @@ async function deleteFunction() {
         return;
     }
 
-    const functionToDelete = extractLabelValue(functionNameElement);
+    const functionToDelete = window.Glyph.common.extractLabelValue(functionNameElement);
 
     try {
-        await deleteResource('/model/deleteFunction', { function_name: functionToDelete }, '/');
+        await window.Glyph.common.deleteResource('/model/deleteFunction', { function_name: functionToDelete }, '/');
     } catch (error) {
         console.error('Error deleting function:', error);
     }
@@ -37,4 +37,4 @@ function initFunctionPage() {
 }
 
 // Initialize when DOM is ready using shared utility
-onDomReady(initFunctionPage);
+window.Glyph.common.onDomReady(initFunctionPage);

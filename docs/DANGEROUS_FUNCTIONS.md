@@ -470,7 +470,7 @@ The scanner page (`/getDangerousFunctions`) exposes taint analysis at two levels
   - a placeholder dash before analysis runs,
   - a spinner while the analysis is in flight,
   - an **Error** button when the sink could not be resolved (clicking it opens the taint modal with the error), or
-  - a **checkbox** once the analysis succeeds — **checked** with a *"User-reachable"* label when `user_impacted` is true (user input can reach the sink), **unchecked** with *"Not reachable"* otherwise. Clicking the checkbox opens the taint modal for that finding.
+  - a **status badge** once the analysis succeeds — *"User-reachable"* when `user_impacted` is true (user input can reach the sink), *"Not reachable"* otherwise. Clicking the badge opens the taint modal for that finding.
 - Sorting by the Taint column orders user-reachable findings first, then non-reachable, then errors, then pending, then not-yet-analyzed.
 
 ## Severity Levels

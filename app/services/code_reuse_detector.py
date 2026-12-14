@@ -120,6 +120,19 @@ def compute_similarity(source_tokens: list[str], target_tokens: list[str], thres
     return 0.4 * jaccard + 0.6 * lcs_ratio
 
 
+def mean_similarity(scores: list[float]) -> float:
+    """Compute the mean of similarity scores, rounded to 4 decimal places.
+
+    Args:
+        scores: List of similarity scores.
+
+    Returns:
+        Mean score rounded to 4 decimal places, or 0.0 for an empty list.
+
+    """
+    return round(sum(scores) / len(scores), 4) if scores else 0.0
+
+
 async def tokenize_and_filter(
     context: Any,
     tokenize_log: str,
@@ -150,6 +163,33 @@ async def tokenize_and_filter(
         logger.error(filter_log, *log_args, context.error)
         return None
     return context.get("filtered_functions", [])
+
+
+def _best_match(src_tokens: list[str], candidates: list[dict[str, Any]]) -> tuple[float, str, str]:
+    """Find the best-matching candidate function for a source token list.
+
+    Args:
+        src_tokens: Filtered tokens from the source function.
+        candidates: Candidate target function dicts.
+
+    Returns:
+        Tuple of (best_score, best_target_name, best_target_token_str). The first
+        candidate achieving the maximum score wins (strict ``>`` comparison).
+
+    """
+    best_score = 0.0
+    best_target_name = ""
+    best_tgt_token_str = ""
+    for tgt_func in candidates:
+        tgt_tokens = tgt_func.get("tokenList", [])
+        tgt_name = tgt_func.get("functionName", "unknown")
+        tgt_token_str = tgt_func.get("tokens", " ".join(tgt_tokens))
+        score = compute_similarity(src_tokens, tgt_tokens)
+        if score > best_score:
+            best_score = score
+            best_target_name = tgt_name
+            best_tgt_token_str = tgt_token_str
+    return best_score, best_target_name, best_tgt_token_str
 
 
 async def compare_binaries(
@@ -212,20 +252,7 @@ async def compare_binaries(
         src_name = src_func.get("functionName", "unknown")
         src_token_str = src_func.get("tokens", " ".join(src_tokens))
 
-        best_score = 0.0
-        best_target_name = ""
-        best_tgt_token_str = ""
-
-        for tgt_func in filtered_target:
-            tgt_tokens = tgt_func.get("tokenList", [])
-            tgt_name = tgt_func.get("functionName", "unknown")
-            tgt_token_str = tgt_func.get("tokens", " ".join(tgt_tokens))
-
-            score = compute_similarity(src_tokens, tgt_tokens)
-            if score > best_score:
-                best_score = score
-                best_target_name = tgt_name
-                best_tgt_token_str = tgt_token_str
+        best_score, best_target_name, best_tgt_token_str = _best_match(src_tokens, filtered_target)
 
         if best_score >= match_threshold:
             similarity_scores.append(best_score)
@@ -239,7 +266,7 @@ async def compare_binaries(
                 },
             )
 
-    overall_similarity = round(sum(similarity_scores) / len(similarity_scores), 4) if similarity_scores else 0.0
+    overall_similarity = mean_similarity(similarity_scores)
 
     return {
         "target_binary_id": target_binary_id,

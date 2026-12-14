@@ -71,36 +71,21 @@
     color: var(--cyan);
 }
 
-.center-contents h2 {
-    font-family: var(--font-display);
-    font-size: var(--text-sm);  /* Changed from 0.75rem to use variable (14px) */
-    letter-spacing: 0.08em;  /* Reduced from 0.15em for better readability */
-    color: var(--cyan-bright);
-    text-shadow:
-        0 0 10px rgba(168, 236, 236, 0.30),
-        2px 2px 0 var(--magenta-dim);
-    margin: 0;
-    padding-bottom: 0.75rem;
-    padding-left: 1rem;
-    padding-right: 1rem;
-    border-bottom: 1px solid var(--cyan-dim);
-}
-
 /* ── Table wrapper ──────────────────────────────────────────── */
 .cyber-table-responsive {
     width: 100%;
     max-width: 1200px;
-    overflow-x: auto !important;
-    overflow-y: auto !important;
+    overflow-x: auto;
+    overflow-y: auto;
     flex: 1;
     min-height: 200px;
-    max-height: none !important;
+    max-height: none;
     background: transparent;
     position: relative;
     padding: 0.5rem 0;
     margin: 0;
     -webkit-overflow-scrolling: touch;
-    display: block !important;
+    display: block;
     box-sizing: border-box;
 }
 
@@ -145,22 +130,22 @@
 
 /* ── Table ───────────────────────────────────────────────────── */
 .cyber-table {
-    width: 100% !important;
-    min-width: 100% !important;
-    border-collapse: collapse !important;
+    width: 100%;
+    min-width: 100%;
+    border-collapse: collapse;
     font-family: var(--font-body);
     font-size: var(--text-sm);
     line-height: 1.8;
     background: transparent;
-    display: table !important;
-    table-layout: auto !important;
+    display: table;
+    table-layout: auto;
 }
 
 .cyber-table thead {
     position: sticky;
     top: 0;
     z-index: 10;
-    background: var(--bg-surface) !important;
+    background: var(--bg-surface);
 }
 
 .cyber-table thead tr {
@@ -169,14 +154,14 @@
 
 .cyber-table thead td,
 .cyber-table thead th {
-    font-family: var(--font-display) !important;
-    font-size: var(--text-sm) !important;  /* Changed from text-xs for better readability */
+    font-family: var(--font-display);
+    font-size: var(--text-sm);  /* Changed from text-xs for better readability */
     letter-spacing: 0.06em;  /* Reduced from 0.08em for better readability */
-    color: var(--yellow) !important;
-    padding: 0.75rem 1rem !important;
-    text-align: left !important;
-    border: 2px solid var(--cyan-dim) !important;
-    background: var(--bg-surface) !important;
+    color: var(--yellow);
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border: 2px solid var(--cyan-dim);
+    background: var(--bg-surface);
 }
 
 .cyber-table thead td:last-child,
@@ -191,12 +176,15 @@
 }
 
 .cyber-table tbody tr:hover {
+    /* !important kept: canonical `.cyber-table tbody tr:nth-child(even):hover` has
+       higher specificity (0,3,2) than this rule (0,2,2) and would otherwise override
+       the 0.05 hover tint with 0.08 on even rows. */
     background: rgba(125, 216, 216, 0.05) !important;
     outline: 1px solid rgba(125, 216, 216, 0.18);
 }
 
 .cyber-table tbody tr.is-selected {
-    background: rgba(125, 216, 216, 0.12) !important;
+    background: rgba(125, 216, 216, 0.12);
     outline: 1px solid rgba(125, 216, 216, 0.35);
 }
 
@@ -205,29 +193,29 @@
 }
 
 .cyber-table tbody td {
-    font-family: var(--font-body) !important;
-    font-size: var(--text-sm) !important;
-    color: var(--text-primary) !important;
-    padding: 0.75rem 1rem !important;
-    border: 2px solid var(--cyan-dim) !important;
-    background: transparent !important;
+    font-family: var(--font-body);
+    font-size: var(--text-sm);
+    color: var(--text-primary);
+    padding: 0.75rem 1rem;
+    border: 2px solid var(--cyan-dim);
+    background: transparent;
     letter-spacing: 0.04em;
     white-space: nowrap;
 }
 
 /* ── Checkbox column ─────────────────────────────────────────── */
 .checkbox-column {
-    width: 40px !important;
-    min-width: 40px !important;
-    text-align: center !important;
-    padding: 0.75rem 0.5rem !important;
+    width: 40px;
+    min-width: 40px;
+    text-align: center;
+    padding: 0.75rem 0.5rem;
 }
 
 .checkbox-cell {
-    width: 40px !important;
-    min-width: 40px !important;
-    text-align: center !important;
-    padding: 0.5rem !important;
+    width: 40px;
+    min-width: 40px;
+    text-align: center;
+    padding: 0.5rem;
 }
 
 /* ── Custom checkbox styling ─────────────────────────────────── */
@@ -287,42 +275,9 @@
 }
 
 .model-name-cell {
-    color: var(--cyan-bright) !important;
+    color: var(--cyan-bright);
     font-weight: bold;
     text-shadow: 0 0 8px rgba(168, 236, 236, 0.25);
-}
-
-/* ── Empty state ────────────────────────────────────────────── */
-.blue-bg>.message-list {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1.25rem;
-    max-width: 480px;
-    margin: 3.75rem auto;
-}
-
-.cyber-balloon.from-left {
-    background: var(--bg-panel) !important;
-    border-color: var(--magenta-dim) !important;
-    box-shadow: 0 0 12px rgba(200, 122, 184, 0.15);
-}
-
-.cyber-balloon.from-left::before,
-.cyber-balloon.from-left::after {
-    border-color: transparent var(--magenta-dim) transparent transparent !important;
-}
-
-.cyber-balloon p.cyber-text.is-error {
-    font-family: 'Press Start 2P', monospace;
-    font-size: 1.0rem;
-    line-height: 2;
-    color: var(--magenta) !important;
-    letter-spacing: 0.04em;
-}
-
-.cyber-octocat {
-    filter: hue-rotate(200deg) saturate(1.2) brightness(0.85);
 }
 
 /* ── Buttons ─────────────────────────────────────────────────── */
@@ -335,37 +290,37 @@
 
 /* ── Token Display Container ─────────────────────────────────── */
 .token-scroll {
-    width: 900px !important;
-    max-width: 900px !important;
+    width: 900px;
+    max-width: 900px;
 }
 
 /* Adjust width for smaller screens */
 @media (max-width: 1024px) {
     .token-scroll {
-        width: 800px !important;
-        max-width: 800px !important;
+        width: 800px;
+        max-width: 800px;
     }
 }
 
 @media (max-width: 768px) {
     .token-scroll {
-        width: 600px !important;
-        max-width: 600px !important;
+        width: 600px;
+        max-width: 600px;
     }
 }
 
 @media (max-width: 480px) {
     .token-scroll {
-        width: 95% !important;
-        max-width: 95% !important;
+        width: 95%;
+        max-width: 95%;
     }
 }
 
 /* ── Token Display Title ────────────────────────────────────── */
 .token-scroll .title {
-    font-family: 'Press Start 2P', monospace !important;
-    font-size: 0.85rem !important;
-    color: var(--cyan-bright) !important;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 0.85rem;
+    color: var(--cyan-bright);
     letter-spacing: 0.12em;
     text-shadow: 0 0 10px rgba(168, 236, 236, 0.30);
     margin-bottom: 0.5rem;
@@ -375,10 +330,10 @@
 
 /* ── Token Display Pre ──────────────────────────────────────── */
 .token-scroll pre {
-    font-family: 'Source Code Pro', monospace !important;
-    font-size: 0.95rem !important;
-    line-height: 1.8 !important;
-    color: var(--text-primary) !important;
+    font-family: 'Source Code Pro', monospace;
+    font-size: 0.95rem;
+    line-height: 1.8;
+    color: var(--text-primary);
     margin: 0;
 }
 
@@ -395,8 +350,8 @@
 
 /* ── Function Page Header Elements ──────────────────────────── */
 .content.blue-bg .center-contents {
-    margin: 0.25rem 0 !important;
-    padding: 0.25rem 0 !important;
+    margin: 0.25rem 0;
+    padding: 0.25rem 0;
 }
 
 .content.blue-bg .center-contents span {

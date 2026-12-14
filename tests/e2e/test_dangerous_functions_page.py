@@ -1197,7 +1197,7 @@ class TestTaintBatchButtonState:
 
 
 class TestTaintColumn:
-    """Tests for the Taint column: header, per-row checkbox, and sorting."""
+    """Tests for the Taint column: header, per-row status badge, and sorting."""
 
     def test_taint_column_header_present_and_sortable(self, page: Any, server: Any) -> None:
         """The Taint column header is present, sortable, and starts unsorted."""
@@ -1226,9 +1226,9 @@ class TestTaintColumn:
             cell = page.locator(f"#scan-results-body tr[data-index='{index}'] .taint-cell")
             expect(cell.locator(".taint-status-placeholder")).to_have_count(1)
 
-    def test_taint_checkbox_checked_when_user_impacted(self, page: Any, server: Any) -> None:
-        """A finding whose sink is reachable from user input shows a checked
-        checkbox and a 'User-reachable' label."""
+    def test_taint_status_badge_when_user_impacted(self, page: Any, server: Any) -> None:
+        """A finding whose sink is reachable from user input shows a
+        'User-reachable' status badge and no checkbox."""
         register_and_login(page)
 
         page.goto(f"{BASE_URL}/getDangerousFunctions")
@@ -1249,12 +1249,12 @@ class TestTaintColumn:
         )
 
         row0 = page.locator("#scan-results-body tr[data-index='0'] .taint-cell")
-        expect(row0.locator(".taint-checkbox")).to_be_checked()
+        expect(row0.locator("input[type='checkbox']")).to_have_count(0)
         expect(row0.locator(".taint-status-impacted")).to_have_text("User-reachable")
 
-    def test_taint_checkbox_unchecked_when_not_impacted(self, page: Any, server: Any) -> None:
-        """A finding whose sink is not reachable shows an unchecked checkbox
-        and a 'Not reachable' label."""
+    def test_taint_status_badge_when_not_impacted(self, page: Any, server: Any) -> None:
+        """A finding whose sink is not reachable shows a 'Not reachable'
+        status badge and no checkbox."""
         register_and_login(page)
 
         page.goto(f"{BASE_URL}/getDangerousFunctions")
@@ -1275,7 +1275,7 @@ class TestTaintColumn:
         )
 
         row1 = page.locator("#scan-results-body tr[data-index='1'] .taint-cell")
-        expect(row1.locator(".taint-checkbox")).not_to_be_checked()
+        expect(row1.locator("input[type='checkbox']")).to_have_count(0)
         expect(row1.locator(".taint-status-safe")).to_have_text("Not reachable")
 
     def test_taint_cell_error_state(self, page: Any, server: Any) -> None:

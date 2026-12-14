@@ -5,46 +5,11 @@
 {% block content %}
 <div class="content blue-bg">
     {% if predictions and predictions|length > 0 %}
-    <div class="center-contents">
-        <h2>Predictions List</h2>
+    <div class="page-header">
+        <p class="title">Predictions List</p>
     </div>
 
-    <div class="cyber-table-responsive">
-        <table class="cyber-table is-bordered is-centered prediction-table" data-click-handler="">
-            <thead>
-                <tr>
-                    <th scope="col" class="checkbox-column">
-                        <input type="checkbox" id="select-all-predictions" class="prediction-select-all" aria-label="Select all predictions">
-                    </th>
-                    <th scope="col">Task Name</th>
-                    <th scope="col">Model Name</th>
-                    <th scope="col">Function Count</th>
-                    <th scope="col" class="chevron-cell" aria-hidden="true"></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for prediction in predictions %}
-                <tr id="prediction-{{ loop.index }}"
-                    data-task-name="{{ prediction.task_name | e }}"
-                    data-model-name="{{ prediction.model_name | e }}"
-                    class="hover-row clickable-row"
-                    tabindex="0"
-                    role="row"
-                    aria-label="Prediction: {{ prediction.task_name | e }}">
-                    <td class="checkbox-cell" data-label="Select">
-                        <input type="checkbox" class="prediction-select-checkbox" data-task-name="{{ prediction.task_name | e }}" aria-label="Select {{ prediction.task_name | e }}">
-                    </td>
-                    <td data-label="Task Name">{{ prediction.task_name | e }}</td>
-                    <td data-label="Model Name">{{ prediction.model_name | e }}</td>
-                    <td data-label="Function Count">{{ prediction.function_count }}</td>
-                    <td class="chevron-cell" data-label="VIEW" aria-hidden="true"><span class="row-chevron">&#8250;</span></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    <!-- Pagination Controls -->
-    <div id="predictions-pagination" class="pagination-controls"></div>
+    {% include 'components/prediction_table.html' %}
     <div class="predictions-hint-banner" role="note">
         <span>Select a prediction to view its results.</span>
         <a href="/create-prediction" aria-label="Run a new prediction">RUN ANOTHER &rarr;</a>

@@ -81,6 +81,9 @@ class Prediction(Base, TimestampMixin):
         functions_data: Serialized list of function predictions (joblib format)
         function_count: Number of function predictions stored (denormalized for
             lightweight list queries that must not deserialize the BLOB).
+        avg_confidence: Average per-function model confidence (0-100 percentage)
+            for the task (denormalized for lightweight list queries). NULL for
+            legacy rows saved before confidence was captured.
         created_at: Timestamp when the prediction was created
         modified_at: Timestamp when the prediction was last modified
 
@@ -94,6 +97,7 @@ class Prediction(Base, TimestampMixin):
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     functions_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     function_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    avg_confidence: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # Per-user uniqueness: two users may share a (task_name, model_name) pair,
     # but a single user cannot have two rows for the same pair. The nullable
     # user_id means unowned/legacy rows are not part of the unique index (SQLite

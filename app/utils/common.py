@@ -3,6 +3,12 @@
 import re
 from typing import Any, Protocol
 
+#: Placeholder shown in the "Original Function" panel when the model function
+#: does not exist in the functions DB. This happens when the predicted binary
+#: is not the (or not the same as) the binary used during model training, so
+#: the function simply has no stored original tokens to compare against.
+MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER = "Model function not found (binary was not used during training)"
+
 
 class _FunctionLike(Protocol):
     """Structural type for objects with the BinaryFunction fields we need."""
@@ -213,6 +219,7 @@ def build_prediction_details_response(
     function_name: str,
     model_tokens: str,
     prediction_tokens: str,
+    confidence: float | None = None,
 ) -> dict[str, Any]:
     """Build a standardized prediction details response.
 
@@ -225,6 +232,8 @@ def build_prediction_details_response(
         function_name: Name of the function.
         model_tokens: Formatted model tokens.
         prediction_tokens: Formatted prediction tokens.
+        confidence: The function's model confidence (0-100 percentage), or None
+            when confidence was not captured (legacy rows surface as "—").
 
     Returns:
         Dictionary containing prediction details.
@@ -236,4 +245,5 @@ def build_prediction_details_response(
         "function_name": function_name,
         "model_tokens": model_tokens,
         "prediction_tokens": prediction_tokens,
+        "confidence": confidence,
     }

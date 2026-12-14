@@ -114,7 +114,7 @@ class TestBuildPredictionDetailsResponse:
     """Tests for build_prediction_details_response."""
 
     def test_build_prediction_details_response_shape(self):
-        """The response must carry all five fields verbatim."""
+        """The response must carry all six fields verbatim."""
         result = build_prediction_details_response(
             task_name="task-1",
             model_name="model-a",
@@ -128,5 +128,18 @@ class TestBuildPredictionDetailsResponse:
             "function_name": "main",
             "model_tokens": "tok1 tok2",
             "prediction_tokens": "tok3 tok4",
+            "confidence": None,
         }
-        assert set(result.keys()) == {"task_name", "model_name", "function_name", "model_tokens", "prediction_tokens"}
+        assert set(result.keys()) == {"task_name", "model_name", "function_name", "model_tokens", "prediction_tokens", "confidence"}
+
+    def test_build_prediction_details_response_includes_confidence(self):
+        """When a confidence value is provided it must be passed through."""
+        result = build_prediction_details_response(
+            task_name="task-1",
+            model_name="model-a",
+            function_name="main",
+            model_tokens="tok1",
+            prediction_tokens="tok2",
+            confidence=87.5,
+        )
+        assert result["confidence"] == 87.5

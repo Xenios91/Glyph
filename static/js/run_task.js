@@ -80,7 +80,7 @@
         if (!binaryId) return;
 
         try {
-            var response = await authenticatedFetch('/api/v1/binaries/binaries/' + binaryId, {
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/binaries/binaries/' + binaryId, {
                 headers: { 'Accept': 'application/json' }
             });
 
@@ -205,7 +205,7 @@
         if (mlClassType) payload.ml_class_type = mlClassType;
 
         try {
-            var response = await authenticatedFetch('/api/v1/tasks/execute', {
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/execute', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -283,7 +283,7 @@
      */
     async function pollTaskStatus(taskUuid) {
         try {
-            var response = await authenticatedFetch('/api/v1/tasks/' + taskUuid + '/status', {
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/' + taskUuid + '/status', {
                 headers: { 'Accept': 'application/json' }
             });
 

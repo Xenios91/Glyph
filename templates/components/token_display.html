@@ -1,14 +1,25 @@
 {# Token Display Component
+# Shared token display block used by the function page (single display) and
+# the prediction details page (side-by-side predicted/original panels).
+#
 # Usage:
-#   {% include 'components/token_display.html' with {
-#     'tokens': tokens,
-#     'title': 'Function Tokens',
-#     'id': 'tokens-display'
-#   } %}
+#   {% set tokens = tokens %}
+#   {% set title = 'Function Tokens' %}
+#   {% set id = 'tokens-display' %}
+#   {% set wrapper_id = 'prediction_tokens_div' %}  (optional)
+#   {% set block = false %}                         (optional)
+#   {% include 'components/token_display.html' %}
+#
+# Arguments:
+#   tokens      — the token text to display (required)
+#   title       — optional <p class="title"> heading (None/omit for no heading)
+#   id          — optional id for the <pre> element
+#   wrapper_id  — optional id for the container <div>
+#   block       — include the token-display-block class (default: true)
 #}
-<div class="cyber-container is-rounded white-bg token-scroll token-display-block">
+<div class="cyber-container is-rounded white-bg token-scroll{% if block is not defined or block %} token-display-block{% endif %}"{% if wrapper_id is defined and wrapper_id %} id="{{ wrapper_id }}"{% endif %}>
     {% if title %}
     <p class="title">{{ title }}</p>
     {% endif %}
-    <pre id="{{ id | default('tokens-display') }}">{{ tokens }}</pre>
+    <pre{% if id is defined and id %} id="{{ id }}"{% endif %}>{{ tokens }}</pre>
 </div>

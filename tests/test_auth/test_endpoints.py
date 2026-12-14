@@ -5,7 +5,14 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
-from app.database.session_handler import get_async_session
+import pytest_asyncio
+from app.database.models import Base
+from app.database.session_handler import (
+    DB_TABLE_MAP,
+    async_engines,
+    get_async_session,
+    init_async_databases,
+)  # pyright: ignore[reportPrivateUsage]
 from fastapi import status
 from fastapi.testclient import TestClient
 
@@ -22,6 +29,26 @@ def auth_client() -> Generator[TestClient, Any, Any]:
 def get_unique_suffix() -> int:
     """Generate a unique suffix for test usernames to avoid conflicts."""
     return int(time.time() * 1000) % 100000
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _fresh_auth_tables() -> Any:
+    """Reset the shared per-worker auth database before each test.
+
+    The auth SQLite database is shared by all tests running in the same
+    xdist worker and persists across tests, so users committed by other test
+    modules (e.g. tests that seed ``test@example.com``) would otherwise make
+    the hardcoded register+login setup in these tests fail with
+    "Email already registered" / 401. Dropping and recreating the auth tables
+    restores the same per-test isolation the repository tests already have.
+    """
+    await init_async_databases()
+    target_tables = DB_TABLE_MAP.get("auth")
+    if target_tables and "auth" in async_engines:
+        async with async_engines["auth"].begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all, tables=target_tables)
+            await conn.run_sync(Base.metadata.create_all, tables=target_tables)
+    yield
 
 
 @pytest.fixture
@@ -155,10 +182,11 @@ class TestRefreshEndpoint:
     def test_refresh_success(self, auth_client: TestClient) -> None:
         """Test successful token refresh."""
         # Register user and login
-        auth_client.post(
+        register_response = auth_client.post(
             "/auth/register",
             json={"username": "testuser", "email": "test@example.com", "password": "test_password_123"},
         )
+        assert register_response.status_code == status.HTTP_201_CREATED
 
         login_response = auth_client.post("/auth/token", data={"username": "testuser", "password": "test_password_123"})
 

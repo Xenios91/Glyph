@@ -17,7 +17,7 @@
         if (!select) return;
 
         try {
-            const response = await authenticatedFetch('/api/v1/binaries/list', {
+            const response = await window.Glyph.common.authenticatedFetch('/api/v1/binaries/list', {
                 method: 'GET',
                 headers: { 'Accept': 'application/json' }
             });
@@ -174,7 +174,7 @@
         const checkStatus = async () => {
             if (!pollingActive) return;
             try {
-                const response = await authenticatedFetch(
+                const response = await window.Glyph.common.authenticatedFetch(
                     '/api/v1/tasks/' + encodeURIComponent(taskUuid) + '/status',
                     { method: 'GET', headers: { 'Accept': 'application/json' } }
                 );
@@ -271,7 +271,7 @@
         showStatus('Submitting training task...', null);
 
         try {
-            const response = await authenticatedFetch('/api/v1/tasks/execute', {
+            const response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/execute', {
                 method: 'POST',
                 headers: {
                     'Accept': 'application/json',
@@ -356,7 +356,7 @@
 
     // Use onDomReady from common.js if available, otherwise fallback
     if (typeof onDomReady === 'function') {
-        onDomReady(init);
+        window.Glyph.common.onDomReady(init);
     } else {
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', init);

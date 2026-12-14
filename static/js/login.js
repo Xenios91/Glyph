@@ -34,10 +34,10 @@ function initLoginForm() {
     }
 
     // Real-time validation for username (min 3 characters)
-    setupFieldValidation(usernameInput, value => value.length >= 3);
+    window.Glyph.common.setupFieldValidation(usernameInput, value => value.length >= 3);
 
     // Real-time validation for password (min 8 characters)
-    setupFieldValidation(passwordInput, value => value.length >= 8);
+    window.Glyph.common.setupFieldValidation(passwordInput, value => value.length >= 8);
 
     // Form submission
     form.addEventListener('submit', async (e) => {
@@ -122,4 +122,4 @@ function getLoginRedirectUrl(fallback) {
 }
 
 // Initialize when DOM is ready using shared utility
-onDomReady(initLoginForm);
+window.Glyph.common.onDomReady(initLoginForm);

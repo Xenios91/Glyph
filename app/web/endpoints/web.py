@@ -36,7 +36,11 @@ from app.database.repository import UserRepository
 from app.processing.task_management import TaskManager
 from app.services.prediction_service import PredictionService
 from app.templates import templates
-from app.utils.common import build_prediction_details_response, format_code
+from app.utils.common import (
+    MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER,
+    build_prediction_details_response,
+    format_code,
+)
 
 router = APIRouter()
 
@@ -279,7 +283,6 @@ async def get_prediction_details(
     task_name = task_name.strip()
 
     try:
-        model_info = await FunctionRepository.get(model_name, func_name)
         prediction_data, prediction_tokens = await PredictionService.get_prediction_function_details(
             task_name,
             model_name,
@@ -287,23 +290,33 @@ async def get_prediction_details(
             current_user.id,
         )
 
-        if not model_info:
-            raise HTTPException(status_code=404, detail="Function not found in model")
         if not prediction_data:
             raise HTTPException(status_code=404, detail="Prediction not found")
 
-        # Ownership: both the model function and the prediction must be accessible.
-        assert_owned(model_info, current_user, "function")
+        # The functions DB is keyed by the *training* binary's function names,
+        # while the URL carries the *predicted* binary's function name. The
+        # prediction row stores the model's predicted label (a training-binary
+        # function name) under "prediction" — use it to locate the original
+        # function so both binaries can be shown side by side. Fall back to
+        # the URL name when the label is absent (e.g. legacy/seeded data).
+        original_name = prediction_data.get("prediction") or func_name
+        model_info = await FunctionRepository.get(model_name, original_name) if original_name else None
+
+        if model_info is not None:
+            assert_owned(model_info, current_user, "function")
+            model_tokens = format_code(getattr(model_info, "tokens", ""))
+        else:
+            model_tokens = MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER
         pred_owner_id = await PredictionRepository.get_owner(task_name, model_name, current_user.id)
         assert_owned(types.SimpleNamespace(user_id=pred_owner_id), current_user, "prediction")
-
-        model_tokens = format_code(getattr(model_info, "tokens", ""))
 
     except HTTPException:
         raise
     except (TypeError, IndexError, KeyError) as exc:
         logger.exception("Failed to retrieve prediction details")
         raise HTTPException(status_code=400, detail="Could not retrieve details") from exc
+
+    confidence = prediction_data.get("confidence") if prediction_data else None
 
     accept = request.headers.get("Accept", "")
     if ACCEPT_TYPE in accept:
@@ -317,11 +330,14 @@ async def get_prediction_details(
                 "function_name": func_name,
                 "model_tokens": model_tokens,
                 "prediction_tokens": prediction_tokens,
+                "confidence": confidence,
                 "user": current_user,
             },
         )
 
-    return build_prediction_details_response(task_name, model_name, func_name, model_tokens, prediction_tokens)
+    return build_prediction_details_response(
+        task_name, model_name, func_name, model_tokens, prediction_tokens, confidence
+    )
 
 
 @router.get("/getPrediction", response_model=None)

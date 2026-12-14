@@ -14,14 +14,8 @@ def _build_rate_limit(max_requests: int, window_seconds: int, env_prefix: str) -
     max_req = int(env_max) if env_max else max_requests
     window = int(env_window) if env_window else window_seconds
 
-    if window == 60:
-        return f"{max_req}/minute"
-    elif window == 300:
-        return f"{max_req}/5 minutes"
-    elif window == 3600:
-        return f"{max_req}/hour"
-    else:
-        return f"{max_req}/{window} seconds"
+    suffix = {60: "minute", 300: "5 minutes", 3600: "hour"}.get(window, f"{window} seconds")
+    return f"{max_req}/{suffix}"
 
 
 def rate_limit_key_func(request: Request) -> str:

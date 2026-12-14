@@ -682,7 +682,12 @@ _ALL_ENTRIES: Final[list[DangerousFunctionEntry]] = (
     + _NETWORK_SECURITY
 )
 
-# Case-insensitive lookup: "strcpy" -> entry, "STRCPY" -> same entry
+# Case-insensitive lookup: "strcpy" -> entry, "STRCPY" -> same entry.
+# A few names (sprintf, vsprintf) intentionally appear in two categories
+# (_BUFFER_OVERFLOW and _FORMAT_STRING). The comprehension is last-wins, so the
+# later entry in _ALL_ENTRIES (the _FORMAT_STRING one) is the one resolved —
+# this is deliberate and relied upon by get_entry(); _ALL_ENTRIES still carries
+# both entries for category indexing and counts.
 FUNCTION_LOOKUP: Final[dict[str, DangerousFunctionEntry]] = {entry.name.lower(): entry for entry in _ALL_ENTRIES}
 
 # Category -> list of entries

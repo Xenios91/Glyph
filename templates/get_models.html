@@ -5,8 +5,8 @@
 {% block content %}
 <div class="content blue-bg">
     {% if models is defined and models|length > 0 %}
-    <div class="center-contents">
-        <h2>Available Models</h2>
+    <div class="page-header">
+        <p class="title">Available Models</p>
     </div>
     {% set click_handler = 'goToModelURL' %}
     {% include 'components/model_table.html' %}

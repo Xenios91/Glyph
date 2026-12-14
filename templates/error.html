@@ -32,21 +32,5 @@
 {% endblock content %}
 
 {% block scripts %}
-<script>
-    (function () {
-        function goBack() {
-            var origin = window.location.origin;
-            var referrer = document.referrer || '';
-            if (referrer.indexOf(origin) === 0) {
-                window.history.back();
-            } else {
-                window.location.href = '/';
-            }
-        }
-        var btn = document.getElementById('error-go-back-btn');
-        if (btn) {
-            btn.addEventListener('click', goBack);
-        }
-    })();
-</script>
+<script src="{{ static_url(request, 'js/error.js') }}" defer></script>
 {% endblock scripts %}

@@ -138,9 +138,8 @@ class RequestBodyTooLarge(HTTPException):
     unreachable dead code.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(self) -> None:
         super().__init__(status_code=413, detail="Request body too large")
-        self.message = message
 
 
 class RequestSizeMiddleware:
@@ -192,9 +191,7 @@ class RequestSizeMiddleware:
                 body_size = len(message["body"])
                 total_size += body_size
                 if total_size > self.max_size:
-                    raise RequestBodyTooLarge(
-                        f"Request body size ({total_size} bytes) exceeds maximum allowed size ({self.max_size} bytes)",
-                    )
+                    raise RequestBodyTooLarge()
             return message
 
         # ``RequestBodyTooLarge`` is an ``HTTPException`` (413), so it is

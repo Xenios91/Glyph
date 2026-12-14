@@ -39,18 +39,15 @@
 /* ── Navigation ──────────────────────────────────────────────── */
 
 @keyframes logo-glitch {
-    0%, 95%, 100% {
+    0%, 92%, 100% {
         text-shadow: 0 0 10px rgba(168, 236, 236, 0.35);
         transform: translate(0, 0);
     }
-    96% {
-        transform: translate(-1px, 0);
-        text-shadow: -1px 0 var(--magenta), 1px 0 var(--cyan);
-    }
-    97% {
-        transform: translate(1px, 0);
-        text-shadow: 1px 0 var(--magenta), -1px 0 var(--cyan);
-    }
+    93% { transform: translate(-2px, 0); text-shadow: -2px 0 var(--magenta), 2px 0 var(--cyan); }
+    94% { transform: translate(2px, 0);  text-shadow:  2px 0 var(--magenta), -2px 0 var(--cyan); }
+    95% { transform: translate(0, 0); }
+    96% { transform: translate(-1px, 0); text-shadow: -1px 0 var(--magenta), 1px 0 var(--cyan); }
+    97% { transform: translate(1px, 0); text-shadow: 1px 0 var(--magenta), -1px 0 var(--cyan); }
     98% { transform: translate(0, 0); }
 }
 
@@ -208,7 +205,7 @@
 }
 
 .fade-in {
-    animation: fade-in var(--animation-slow) ease-out;
+    animation: fade-in var(--duration-slow) ease-out;
 }
 
 @keyframes slide-up {
@@ -223,7 +220,7 @@
 }
 
 .slide-up {
-    animation: slide-up var(--animation-slow) ease-out;
+    animation: slide-up var(--duration-slow) ease-out;
 }
 
 @keyframes pulse {
@@ -305,7 +302,7 @@
     .cyber-btn:hover,
     .cyber-input:focus,
     .cyber-table tbody tr:hover {
-        transition: all var(--animation-fast);
+        transition: all var(--duration-fast);
     }
 }
 

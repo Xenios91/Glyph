@@ -1,23 +1,24 @@
 {% extends "layout.html" %}
 {% block head %}
-<link rel="stylesheet" href="{{ static_url(request, 'css/models_style.css') }}">
+<link rel="stylesheet" href="{{ static_url(request, 'css/function_style.css') }}">
 {% endblock head %}
 {% block content %}
 <div class="content blue-bg">
-    <nav aria-label="Breadcrumb" class="breadcrumb">
-        <ol class="breadcrumb-list">
-            {% if source_label == 'Binary' %}
-            <li class="breadcrumb-item"><a href="/binary-library">LIBRARY</a></li>
-            <li class="breadcrumb-item"><a href="/binary/{{ binary_id }}">{{ binary_name }}</a></li>
-            <li class="breadcrumb-item"><a href="/binary/{{ binary_id }}">FUNCTIONS</a></li>
-            <li class="breadcrumb-item" aria-current="page"><span>{{ function_name }}</span></li>
-            {% else %}
-            <li class="breadcrumb-item"><a href="/getSymbols?model_name={{ model_name | urlencode }}">SYMBOLS</a></li>
-            <li class="breadcrumb-item"><a href="/getModels">{{ model_name }}</a></li>
-            <li class="breadcrumb-item" aria-current="page"><span>{{ function_name }}</span></li>
-            {% endif %}
-        </ol>
-    </nav>
+    {% if source_label == 'Binary' %}
+    {% set crumbs = [
+        {'label': 'LIBRARY', 'href': '/binary-library'},
+        {'label': binary_name, 'href': '/binary/' ~ binary_id},
+        {'label': 'FUNCTIONS', 'href': '/binary/' ~ binary_id},
+        {'label': function_name}
+    ] %}
+    {% else %}
+    {% set crumbs = [
+        {'label': 'SYMBOLS', 'href': '/getSymbols?model_name=' ~ model_name | urlencode},
+        {'label': model_name, 'href': '/getModels'},
+        {'label': function_name}
+    ] %}
+    {% endif %}
+    {% include 'components/breadcrumb.html' %}
 
     <div class="overflow function-page-stack">
         <div class="center-contents">

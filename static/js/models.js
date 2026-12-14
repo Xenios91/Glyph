@@ -32,7 +32,7 @@ async function deleteSelectedModels() {
         return;
     }
 
-    const confirmed = await showConfirm({
+    const confirmed = await window.Glyph.common.showConfirm({
         title: 'Delete Models',
         message: 'Are you sure you want to delete ' + modelNames.length +
             ' model(s): ' + modelNames.join(', ') + '?',
@@ -44,7 +44,7 @@ async function deleteSelectedModels() {
 
     try {
         const queryString = modelNames.map(encodeURIComponent).join(',');
-        const response = await authenticatedFetch(
+        const response = await window.Glyph.common.authenticatedFetch(
             `/api/v1/models/deleteModels?model_names=${queryString}`, {
             method: 'DELETE',
             headers: {
@@ -72,7 +72,7 @@ async function deleteSelectedModels() {
 }
 
 // Create selection manager instance
-const selectionManager = new SelectionManager({
+const selectionManager = new window.Glyph.common.SelectionManager({
     checkboxClass: '.model-select-checkbox',
     selectAllId: 'select-all-models',
     selectAllClass: '.model-select-all',
@@ -83,11 +83,11 @@ const selectionManager = new SelectionManager({
 });
 
 // Initialize when DOM is ready using utility
-onDomReady(function() {
+window.Glyph.common.onDomReady(function() {
     selectionManager.clearSelectionsIfFlagged();
 
     // Initialize table with event delegation
-    initTableDelegation(
+    window.Glyph.common.initTableDelegation(
         '.model-table',
         ['goToModelURL'],
         null,
@@ -109,7 +109,7 @@ onDomReady(function() {
     if (paginationEl && table) {
         const rows = table.querySelectorAll('tbody tr');
         if (rows.length > 0) {
-            const pagination = new Pagination({
+            const pagination = new window.Glyph.common.Pagination({
                 tableSelector: '.model-table',
                 paginationSelector: '#models-pagination',
                 defaultPageSize: 10,

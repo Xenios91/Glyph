@@ -54,7 +54,7 @@
      * is displayed.
      */
     function initFunctionRowDelegation() {
-        initTableDelegation('#functions-table-wrapper .cyber-table', ['goToBinaryFunction']);
+        window.Glyph.common.initTableDelegation('#functions-table-wrapper .cyber-table', ['goToBinaryFunction']);
     }
 
     /**
@@ -76,7 +76,7 @@
      * Initialize shared pagination instance (server-side mode)
      */
     function initPagination() {
-        pagination = new Pagination({
+        pagination = new window.Glyph.common.Pagination({
             tableSelector: '#functions-table-wrapper .cyber-table',
             paginationSelector: '#functions-pagination',
             defaultPageSize: 10,
@@ -179,7 +179,7 @@
 
         try {
             // Load binary metadata
-            var detailResponse = await authenticatedFetch('/api/v1/binaries/binaries/' + binaryId, {
+            var detailResponse = await window.Glyph.common.authenticatedFetch('/api/v1/binaries/binaries/' + binaryId, {
                 headers: { 'Accept': 'application/json' }
             });
 
@@ -244,7 +244,7 @@
         grid.innerHTML =
             '<div class="summary-item">' +
                 '<span class="summary-label">Name</span>' +
-                '<span class="summary-value">' + escapeHtml(binary.name) + '</span>' +
+                '<span class="summary-value">' + window.Glyph.common.escapeHtml(binary.name) + '</span>' +
             '</div>' +
             '<div class="summary-item">' +
                 '<span class="summary-label">ID</span>' +
@@ -256,7 +256,7 @@
             '</div>' +
             '<div class="summary-item">' +
                 '<span class="summary-label">MIME Type</span>' +
-                '<span class="summary-value">' + escapeHtml(binary.mime_type) + '</span>' +
+                '<span class="summary-value">' + window.Glyph.common.escapeHtml(binary.mime_type) + '</span>' +
             '</div>' +
             '<div class="summary-item">' +
                 '<span class="summary-label">Functions</span>' +
@@ -286,7 +286,7 @@
 
         try {
             var url = '/api/v1/binaries/functions/' + id + '?page=' + currentPage + '&page_size=' + currentPageSize;
-            var response = await authenticatedFetch(url, {
+            var response = await window.Glyph.common.authenticatedFetch(url, {
                 headers: { 'Accept': 'application/json' }
             });
 
@@ -316,7 +316,7 @@
                     row.setAttribute('data-function-name', fn.function_name);
                     var entrypoint = fn.entrypoint ? '0x' + fn.entrypoint : 'N/A';
                     row.innerHTML =
-                        '<td data-label="Function Name"><span class="binary-name">' + escapeHtml(fn.function_name) + '</span></td>' +
+                        '<td data-label="Function Name"><span class="binary-name">' + window.Glyph.common.escapeHtml(fn.function_name) + '</span></td>' +
                         '<td data-label="Entrypoint">' + entrypoint + '</td>';
                     tbody.appendChild(row);
                 });
@@ -389,8 +389,8 @@
             link.className = 'task-option';
             link.setAttribute('data-task-type', action.id);
             link.innerHTML =
-                '<span class="task-option-name">' + escapeHtml(action.label) + '</span>' +
-                '<span class="task-option-desc">' + escapeHtml(action.description) + '</span>';
+                '<span class="task-option-name">' + window.Glyph.common.escapeHtml(action.label) + '</span>' +
+                '<span class="task-option-desc">' + window.Glyph.common.escapeHtml(action.description) + '</span>';
             listEl.appendChild(link);
         });
 

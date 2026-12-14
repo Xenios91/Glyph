@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block head %}
-<link rel="stylesheet" href="{{ static_url(request, 'css/predictions_style.css') }}">
+<link rel="stylesheet" href="{{ static_url(request, 'css/symbols_style.css') }}">
 {% endblock head %}
 {% block content %}
 <div class="content blue-bg">
@@ -8,12 +8,11 @@
         {'label': 'File Name', 'value': bin_name, 'id': 'file-name'},
         {'label': 'Model Name', 'value': model_name, 'id': 'model-name'}
     ] %}
-    <nav aria-label="Breadcrumb" class="breadcrumb">
-        <ol class="breadcrumb-list">
-            <li class="breadcrumb-item"><a href="/getModels">MODELS</a></li>
-            <li class="breadcrumb-item" aria-current="page"><span>{{ model_name }}</span></li>
-        </ol>
-    </nav>
+    {% set crumbs = [
+        {'label': 'MODELS', 'href': '/getModels'},
+        {'label': model_name}
+    ] %}
+    {% include 'components/breadcrumb.html' %}
 
     {% include 'components/page_header.html' %}
 

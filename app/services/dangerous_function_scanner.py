@@ -230,6 +230,32 @@ def _get_function_body_context(tokens: list[str], max_lines: int | None = None) 
     return lines
 
 
+def _match_dangerous(compiled: _CompiledEntry, code_text: str, func_name: str) -> bool:
+    """Match a dangerous function entry against a normalized function body.
+
+    Skips when the containing function IS the dangerous function itself. Primary
+    match: a real call (name followed by '('). Fallback: a function-pointer
+    reference (``= name`` / ``&name``) that is not inside a quoted string.
+
+    Args:
+        compiled: The compiled catalog entry.
+        code_text: Whitespace-normalized decompiled code.
+        func_name: Name of the containing function.
+
+    Returns:
+        True when the dangerous function is referenced in the body.
+
+    """
+    if func_name.lower() == compiled.entry.name.lower():
+        return False
+
+    if compiled.call_pattern.search(code_text):
+        return True
+
+    # Only count pointer matches that fall outside a quoted string.
+    return any(_is_outside_string_literal(code_text, m.start()) for m in compiled.ptr_pattern.finditer(code_text))
+
+
 def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[ScanResult]:
     """Scan function bodies for calls to dangerous functions.
 
@@ -261,29 +287,7 @@ def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[ScanResult]:
         # Check for each dangerous function in the code text
         for compiled in _COMPILED_ENTRIES:
             entry = compiled.entry
-            # Skip if the containing function IS the dangerous function itself
-            if func_name.lower() == entry.name.lower():
-                continue
-
-            found = False
-
-            # Primary: Match actual function calls - name followed by '(' with optional whitespace
-            # This avoids false positives from string literals containing the function name
-            # e.g., "The system is down" won't match system()
-            if compiled.call_pattern.search(code_text):
-                found = True
-
-            # Fallback: Check for function pointer assignments that might reference
-            # the dangerous function, e.g., "func_ptr = system" or "&system"
-            if not found and compiled.ptr_pattern.search(code_text):
-                # Only consider this a match if it looks like an assignment or address-of
-                # and NOT inside a quoted string (basic heuristic: check for nearby quotes)
-                for m in compiled.ptr_pattern.finditer(code_text):
-                    # Only count matches that fall outside a quoted string
-                    # (even number of preceding quotes).
-                    if _is_outside_string_literal(code_text, m.start()):
-                        found = True
-                        break
+            found = _match_dangerous(compiled, code_text, func_name)
 
             if found:
                 funcs_with_match += 1

@@ -354,12 +354,14 @@ class TestModelsRouter:
         finally:
             clear_dependency_overrides(models_client)
 
+    @patch("app.services.prediction_service.PredictionRepository")
     @patch("app.api.v1.endpoints.models.PredictionRepository")
     @patch("app.api.v1.endpoints.models.FunctionRepository")
     def test_get_prediction_details_retrieval_error(
         self,
         mock_func_repo: Any,
         mock_pred_repo: Any,
+        mock_service_pred_repo: Any,
         models_client: Any,
     ) -> None:
         """Test getting prediction details when retrieval fails returns 400."""
@@ -367,6 +369,9 @@ class TestModelsRouter:
 
         mock_func_repo.get = AsyncMock(side_effect=TypeError("Invalid data type"))
         mock_pred_repo.get_owner = AsyncMock(return_value=1)
+        mock_service_pred_repo.get_prediction_function = AsyncMock(
+            return_value={"tokens": "prediction tokens"},
+        )
         set_dependency_override(models_client, get_current_active_user, make_mock_user)
 
         try:
@@ -385,6 +390,62 @@ class TestModelsRouter:
             detail = data.get("detail", data)
             assert detail["success"] is False
             assert "RETRIEVAL_ERROR" in detail.get("error", {}).get("code", "")
+        finally:
+            clear_dependency_overrides(models_client)
+
+    @patch("app.services.prediction_service.PredictionRepository")
+    @patch("app.api.v1.endpoints.models.PredictionRepository")
+    @patch("app.api.v1.endpoints.models.FunctionRepository")
+    def test_get_prediction_details_lookup_by_predicted_label(
+        self,
+        mock_func_repo: Any,
+        mock_pred_repo: Any,
+        mock_service_pred_repo: Any,
+        models_client: Any,
+    ) -> None:
+        """The original function is looked up by the predicted label, not the URL name.
+
+        When the predicted binary differs from the training binary, the URL
+        carries the predicted binary's function name while the functions DB is
+        keyed by the training binary's name. The prediction row stores the
+        model's predicted label (a training-binary name) under "prediction".
+        The endpoint must use that label to locate the original function so
+        both binaries can be shown side by side.
+        """
+        from app.auth.dependencies import get_current_active_user
+
+        mock_model_info = Mock()
+        mock_model_info.tokens = "original training tokens"
+        mock_model_info.user_id = None
+        mock_func_repo.get = AsyncMock(return_value=mock_model_info)
+        mock_pred_repo.get_owner = AsyncMock(return_value=1)
+        # The prediction row carries a label that differs from the URL name.
+        mock_service_pred_repo.get_prediction_function = AsyncMock(
+            return_value={
+                "tokens": "predicted binary tokens",
+                "prediction": "original_func_name",
+            },
+        )
+        set_dependency_override(models_client, get_current_active_user, make_mock_user)
+
+        try:
+            response = models_client.get(
+                "/models/getPredictionDetails",
+                params={
+                    "model_name": "test_model",
+                    "function_name": "predicted_func_name",
+                    "task_name": "test_task",
+                },
+                headers={"Accept": "application/json"},
+            )
+
+            assert response.status_code == 200
+            data = response.json()
+            # The original function tokens (looked up by label) are returned.
+            assert "original training tokens" in data["data"]["model_tokens"]
+            assert "predicted binary tokens" in data["data"]["prediction_tokens"]
+            # The lookup used the predicted label, not the URL function name.
+            mock_func_repo.get.assert_awaited_once_with("test_model", "original_func_name")
         finally:
             clear_dependency_overrides(models_client)
 

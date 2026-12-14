@@ -46,7 +46,7 @@
      */
     async function initBinarySelection() {
         try {
-            var response = await authenticatedFetch('/api/v1/binaries/list');
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/binaries/list');
             var data = await response.json();
 
             if (data.success && data.data && data.data.items) {
@@ -235,7 +235,7 @@
                 match_threshold: threshold
             });
 
-            var response = await authenticatedFetch('/api/v1/tasks/similarity-computation', {
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/similarity-computation', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: payload
@@ -275,7 +275,7 @@
             attempts++;
 
             try {
-                var response = await authenticatedFetch('/api/v1/tasks/' + taskUuid + '/status');
+                var response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/' + taskUuid + '/status');
                 var data = await response.json();
 
                 if (!data.success) {
@@ -373,7 +373,7 @@
         var noSaved = document.getElementById('no-saved');
 
         try {
-            var response = await authenticatedFetch('/api/v1/tasks/similarity-computations');
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/similarity-computations');
             var data = await response.json();
 
             hideElement('saved-loading');
@@ -415,9 +415,9 @@
 
             item.innerHTML =
                 '<div class="saved-computation-info">' +
-                    '<div class="saved-computation-name">' + escapeHtml(comp.task_name) + '</div>' +
+                    '<div class="saved-computation-name">' + window.Glyph.common.escapeHtml(comp.task_name) + '</div>' +
                     '<div class="saved-computation-meta">' + metaText + '</div>' +
-                    '<span class="saved-computation-status ' + statusClass + '">' + escapeHtml(comp.status) + '</span>' +
+                    '<span class="saved-computation-status ' + statusClass + '">' + window.Glyph.common.escapeHtml(comp.status) + '</span>' +
                 '</div>' +
                 '<div class="saved-computation-actions">' +
                     '<button class="cyber-btn is-primary btn-load" data-id="' + comp.id + '">Load</button>' +
@@ -455,7 +455,7 @@
      */
     async function loadComputationResults(computationId) {
         try {
-            var response = await authenticatedFetch('/api/v1/tasks/similarity-computations/' + computationId);
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/similarity-computations/' + computationId);
             var data = await response.json();
 
             if (!data.success) {
@@ -485,7 +485,7 @@
         var nameSpan = listItem ? listItem.querySelector('.saved-computation-name') : null;
         var taskName = nameSpan ? nameSpan.textContent : '';
 
-        var confirmed = await showConfirm({
+        var confirmed = await window.Glyph.common.showConfirm({
             title: 'Delete Computation',
             message: 'Are you sure you want to delete computation' +
                 (taskName ? ' "' + taskName + '"' : '') + '?',
@@ -505,7 +505,7 @@
         }
 
         try {
-            var response = await authenticatedFetch('/api/v1/tasks/similarity-computations/' + computationId, {
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/similarity-computations/' + computationId, {
                 method: 'DELETE'
             });
             var data = await response.json();
@@ -545,9 +545,9 @@
 
         // Update header
         header.innerHTML =
-            '<span class="task-name">' + escapeHtml(comp.task_name) + '</span>' +
+            '<span class="task-name">' + window.Glyph.common.escapeHtml(comp.task_name) + '</span>' +
             '<span class="task-meta">' + comp.binary_count + ' binaries · ' +
-            comp.matrix.length + ' pairs · Status: ' + escapeHtml(comp.status) + '</span>';
+            comp.matrix.length + ' pairs · Status: ' + window.Glyph.common.escapeHtml(comp.status) + '</span>';
 
         showElement('results-panel');
 
@@ -755,8 +755,8 @@
                 var similarity = data.simLookup[key] || 0;
 
                 tooltip.innerHTML =
-                    '<strong>' + escapeHtml(data.binaryMap[idA]) + '</strong> vs ' +
-                    '<strong>' + escapeHtml(data.binaryMap[idB]) + '</strong><br>' +
+                    '<strong>' + window.Glyph.common.escapeHtml(data.binaryMap[idA]) + '</strong> vs ' +
+                    '<strong>' + window.Glyph.common.escapeHtml(data.binaryMap[idB]) + '</strong><br>' +
                     'Similarity: ' + similarity.toFixed(4);
                 tooltip.classList.remove('is-hidden');
                 tooltip.style.left = (e.clientX - rect.left + 15) + 'px';
@@ -791,8 +791,8 @@
             var color = getSimilarityColor(pair.overall_similarity);
 
             row.innerHTML =
-                '<td>' + escapeHtml(pair.binary_a_name) + ' <small style="color:#888">(id: ' + pair.binary_a_id + ')</small></td>' +
-                '<td>' + escapeHtml(pair.binary_b_name) + ' <small style="color:#888">(id: ' + pair.binary_b_id + ')</small></td>' +
+                '<td>' + window.Glyph.common.escapeHtml(pair.binary_a_name) + ' <small style="color:#888">(id: ' + pair.binary_a_id + ')</small></td>' +
+                '<td>' + window.Glyph.common.escapeHtml(pair.binary_b_name) + ' <small style="color:#888">(id: ' + pair.binary_b_id + ')</small></td>' +
                 '<td><span class="similarity-badge" style="background:' + color + '; color:' + (pair.overall_similarity > 0.5 ? '#000' : '#333') + '">' +
                     pair.overall_similarity.toFixed(4) + '</span></td>' +
                 '<td>' + pair.matched_function_count + '</td>' +
@@ -818,7 +818,7 @@
         var rows = table.querySelectorAll('tbody tr');
         if (rows.length > 0) {
             paginationEl.classList.remove('is-hidden');
-            var pagination = new Pagination({
+            var pagination = new window.Glyph.common.Pagination({
                 tableSelector: '#table-container .cyber-table',
                 paginationSelector: '#similarity-pagination',
                 defaultPageSize: 10,

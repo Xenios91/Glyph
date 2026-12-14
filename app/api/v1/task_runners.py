@@ -361,7 +361,11 @@ async def run_ml_task(
                             data=prediction_data,
                         )
                         prediction_request.user_id = user_id
-                        await PredictionService.save_prediction_functions(prediction_request, predictions)
+                        await PredictionService.save_prediction_functions(
+                            prediction_request,
+                            predictions,
+                            prediction_probabilities=result.get("prediction_probabilities"),
+                        )
                         logger.info(
                             "Predictions saved for task '{}' ({} predictions)",
                             task_name,

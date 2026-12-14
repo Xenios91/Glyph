@@ -19,8 +19,8 @@ function goToPredictionDetailsURL(id) {
         return;
     }
 
-    const taskName = extractLabelValue(taskNameElement);
-    const modelName = extractLabelValue(modelNameElement);
+    const taskName = window.Glyph.common.extractLabelValue(taskNameElement);
+    const modelName = window.Glyph.common.extractLabelValue(modelNameElement);
 
     const url = '/getPredictionDetails?function_name=' +
         encodeURIComponent(functionName) +
@@ -70,9 +70,9 @@ async function deletePrediction() {
         return;
     }
 
-    const taskToDelete = extractLabelValue(taskNameElement);
+    const taskToDelete = window.Glyph.common.extractLabelValue(taskNameElement);
 
-    const confirmed = await showConfirm({
+    const confirmed = await window.Glyph.common.showConfirm({
         title: 'Delete Prediction',
         message: 'Are you sure you want to delete prediction "' + taskToDelete + '"?',
         confirmLabel: 'Delete',
@@ -82,7 +82,7 @@ async function deletePrediction() {
     if (!confirmed) return;
 
     try {
-        const response = await authenticatedFetch(`/api/v1/predictions/deletePrediction?task_name=${encodeURIComponent(taskToDelete)}`, {
+        const response = await window.Glyph.common.authenticatedFetch(`/api/v1/predictions/deletePrediction?task_name=${encodeURIComponent(taskToDelete)}`, {
             method: 'DELETE',
             headers: {
                 'Accept': 'application/json'
@@ -117,7 +117,7 @@ async function deleteSelectedPredictions() {
         return;
     }
 
-    const confirmed = await showConfirm({
+    const confirmed = await window.Glyph.common.showConfirm({
         title: 'Delete Predictions',
         message: 'Are you sure you want to delete ' + taskNames.length +
             ' prediction(s): ' + taskNames.join(', ') + '?',
@@ -129,7 +129,7 @@ async function deleteSelectedPredictions() {
 
     try {
         const queryString = taskNames.map(encodeURIComponent).join(',');
-        const response = await authenticatedFetch(
+        const response = await window.Glyph.common.authenticatedFetch(
             `/api/v1/predictions/deletePredictions?task_names=${queryString}`, {
             method: 'DELETE',
             headers: {
@@ -155,7 +155,7 @@ async function deleteSelectedPredictions() {
 }
 
 // Create selection manager instance
-const selectionManager = new SelectionManager({
+const selectionManager = new window.Glyph.common.SelectionManager({
     checkboxClass: '.prediction-select-checkbox',
     selectAllId: 'select-all-predictions',
     selectAllClass: '.prediction-select-all',
@@ -188,11 +188,11 @@ function initSyncScroll() {
 }
 
 // Initialize when DOM is ready using utility
-onDomReady(function() {
+window.Glyph.common.onDomReady(function() {
     selectionManager.clearSelectionsIfFlagged();
 
     // Initialize table with event delegation
-    initTableDelegation(
+    window.Glyph.common.initTableDelegation(
         '.prediction-table',
         ['goToPredictionDetailsURL'],
         null,
@@ -243,7 +243,7 @@ onDomReady(function() {
     }
 
     // Initialize hover effects using CSS classes
-    initTableHoverEffects();
+    window.Glyph.common.initTableHoverEffects();
 
     // Initialize synchronized scrolling
     initSyncScroll();
@@ -266,7 +266,7 @@ onDomReady(function() {
         if (table) {
             const rows = table.querySelectorAll('tbody tr');
             if (rows.length > 0) {
-                const pagination = new Pagination({
+                const pagination = new window.Glyph.common.Pagination({
                     tableSelector: '.prediction-table',
                     paginationSelector: '#predictions-pagination',
                     defaultPageSize: 10,
@@ -287,7 +287,7 @@ onDomReady(function() {
         if (table) {
             const rows = table.querySelectorAll('tbody tr');
             if (rows.length > 0) {
-                const pagination = new Pagination({
+                const pagination = new window.Glyph.common.Pagination({
                     tableSelector: '.prediction-table',
                     paginationSelector: '#prediction-details-pagination',
                     defaultPageSize: 10,

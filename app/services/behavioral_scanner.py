@@ -219,6 +219,50 @@ def _match_code_heuristic(compiled: _CompiledSignature, code_text: str) -> bool:
     return any(pattern.search(code_text) for pattern in compiled.heuristic_patterns)
 
 
+def _match_api_call_with_self_skip(
+    compiled: _CompiledSignature, code_text: str, literals: list[str], func_name: str
+) -> bool:
+    """Match an api_call signature, skipping when the function IS the API.
+
+    Mirrors the dangerous-function scanner's self-name skip: a function whose
+    name equals one of the signature's patterns is not flagged for itself.
+    """
+    if any(func_name.lower() == pattern.lower() for pattern in compiled.entry.patterns):
+        return False
+    return _match_api_call(compiled, code_text)
+
+
+def _match_string_pattern_ctx(
+    compiled: _CompiledSignature, code_text: str, literals: list[str], func_name: str
+) -> bool:
+    """Match a string_pattern signature against string literals only."""
+    return _match_string_pattern(compiled, literals)
+
+
+def _match_code_heuristic_ctx(
+    compiled: _CompiledSignature, code_text: str, literals: list[str], func_name: str
+) -> bool:
+    """Match a code_heuristic signature over the normalized function body."""
+    return _match_code_heuristic(compiled, code_text)
+
+
+def _match_import_check(
+    compiled: _CompiledSignature, code_text: str, literals: list[str], func_name: str
+) -> bool:
+    """import_check is reserved; never matches in v1."""
+    return False
+
+
+# Detection-method -> matcher. Replaces the per-entry if/elif chain so adding a
+# method only requires a new matcher and one table entry.
+_DETECTION_MATCHERS: Final[dict[DetectionMethod, Any]] = {
+    "api_call": _match_api_call_with_self_skip,
+    "string_pattern": _match_string_pattern_ctx,
+    "code_heuristic": _match_code_heuristic_ctx,
+    "import_check": _match_import_check,
+}
+
+
 def _evidence_for_api_call(statements: list[str], compiled: _CompiledSignature) -> list[str]:
     """Extract evidence statements for an api_call match.
 
@@ -364,18 +408,7 @@ def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[BehavioralSca
 
         for compiled in _COMPILED_SIGNATURES:
             entry = compiled.entry
-            if entry.detection_method == "api_call":
-                # Skip if the containing function IS the matched API itself
-                # (mirrors the dangerous-function scanner's self-name skip).
-                if any(func_name.lower() == pattern.lower() for pattern in entry.patterns):
-                    continue
-                found = _match_api_call(compiled, code_text)
-            elif entry.detection_method == "string_pattern":
-                found = _match_string_pattern(compiled, literals)
-            elif entry.detection_method == "code_heuristic":
-                found = _match_code_heuristic(compiled, code_text)
-            else:  # import_check is reserved; never matches in v1.
-                found = False
+            found = _DETECTION_MATCHERS[entry.detection_method](compiled, code_text, literals, func_name)
 
             if found:
                 funcs_with_match += 1

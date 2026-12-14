@@ -232,11 +232,13 @@ Each function in the analyzed binary will be classified with a probability score
 
 ### Configuration
 
-1. Navigate to the **Config** page
-2. Adjust the following settings:
+1. Navigate to the **Config** page to view the current global settings:
    - **Max File Size (MB)** — Maximum allowed upload size (1–2048 MB)
    - **CPU Cores** — Number of CPU cores for processing (1 up to the machine's core count)
-3. Click **Save** to persist changes
+
+   These global settings are **read-only in the UI** (the inputs are disabled) and cannot be changed from the page or the API — the `POST /api/v1/config/save` endpoint rejects them with `403` `GLOBAL_CONFIG_READONLY`. To change them, edit [`config.yml`](../config.yml) directly (`max_file_size_mb`, `cpu_cores`) and restart the application. See the [Configuration File](#configuration-file) section for the full settings reference.
+
+2. Per-user **LLM settings** (endpoint, model, API key, etc.) are editable from the UI: open **Profile → LLM** and save your overrides there.
 
 ---
 

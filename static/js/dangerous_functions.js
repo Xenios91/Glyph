@@ -2,29 +2,21 @@
  * Glyph - Dangerous Function Scanner JavaScript
  * Handles scanning binaries for dangerous/insecure functions
  * and displaying results with severity indicators and usage context.
+ *
+ * The shared scan machinery (common DOM elements, shared state, target
+ * loading, sorting, pagination, stored results, and scan execution) lives in
+ * `scan_shared.js`, which must be loaded before this file. This file keeps the
+ * dangerous-functions-specific behavior: the LLM analysis and taint analysis
+ * features, plus the `scanConfig` object that wires the shared engine to those
+ * page-specific hooks.
  */
 'use strict';
 
-// ── DOM Elements ──────────────────────────────────────────────
+// ── Page-specific DOM Elements ────────────────────────────────
+// (The shared banner/view/delete and results elements live in scan_shared.js.)
 
-const targetTypeSelect = document.getElementById('scan-target-type');
-const targetSelect = document.getElementById('scan-target-select');
-const scanBtn = document.getElementById('scan-btn');
-const scanSummary = document.getElementById('scan-summary');
-const scanResultsContainer = document.getElementById('scan-results-container');
-const scanResultsBody = document.getElementById('scan-results-body');
-const noResultsMessage = document.getElementById('no-results-message');
-const scanError = document.getElementById('scan-error');
-const scanErrorMessage = document.getElementById('scan-error-message');
-const contextModal = document.getElementById('context-modal');
-const modalCloseBtn = document.getElementById('modal-close-btn');
-
-// Stored scan results banner elements
-const storedResultsBanner = document.getElementById('stored-results-banner');
-const storedResultsText = document.getElementById('stored-results-text');
-const viewStoredBtn = document.getElementById('view-stored-btn');
+// Stored scan results banner: the "Clear LLM Results" button.
 const clearStoredBtn = document.getElementById('clear-stored-btn');
-const deleteStoredBtn = document.getElementById('delete-stored-btn');
 
 // LLM analysis elements
 const llmCheckBtn = document.getElementById('llm-check-btn');
@@ -52,177 +44,126 @@ const taintCallersBody = document.getElementById('taint-callers-body');
 const taintPathsSection = document.getElementById('taint-paths-section');
 const taintPathsList = document.getElementById('taint-paths');
 
-// Severity count elements
-const criticalCountEl = document.getElementById('critical-count');
-const highCountEl = document.getElementById('high-count');
-const mediumCountEl = document.getElementById('medium-count');
-const lowCountEl = document.getElementById('low-count');
-const totalCountEl = document.getElementById('total-count');
-const totalScannedEl = document.getElementById('total-scanned');
-const scanTargetNameEl = document.getElementById('scan-target-name');
+// ── Page-specific State ───────────────────────────────────────
+// (The shared scan state lives in scan_shared.js.)
 
-// ── State ─────────────────────────────────────────────
-
-let availableModels = [];
-let availablePredictions = [];
-let availableBinaries = [];
-
-// Last scan report data (findings are sent to the LLM endpoint from here)
-let lastScanData = null;
-// Cached stored scan reports keyed by target name (filled on target selection)
-let storedReportCache = {};
-// True while a scan request is in flight (prevents concurrent scans/LLM runs)
-let scanInProgress = false;
 // Per-row LLM results keyed by row index:
 // {status, analysis, error, model, source: 'stored'|'fresh', modifiedAt?, elapsedMs?}
-let llmResults = {};
-// Current display order: original indices into lastScanData.results in the
-// order the rows are rendered. LLM state is keyed by the original index, so
-// rows must keep their original data-index even after sorting.
-let displayOrder = [];
-// Active column sort: {key: string|null, direction: 'asc'|'desc'}
-let sortState = { key: null, direction: 'asc' };
-// Pagination instance for the results table, kept so sorting can refresh
-// its cached row list after the table body is re-rendered.
-let scanPagination = null;
+var llmResults = {};
 // Row indices whose LLM analysis is currently in flight (spinner shown in the LLM cell)
-let llmPendingIndices = new Set();
+var llmPendingIndices = new Set();
 // Row index currently open in the LLM modal
-let llmModalOpenIndex = null;
+var llmModalOpenIndex = null;
 // Taint analysis results keyed by the original row index, so results stay
 // attached to their finding after column sorting (same pattern as llmResults).
-let taintResults = {};
+var taintResults = {};
 // Row indices whose taint analysis is currently in flight
-let taintPendingIndices = new Set();
+var taintPendingIndices = new Set();
 // True while the batch taint analysis request is in flight
-let taintBatchInProgress = false;
+var taintBatchInProgress = false;
 // Row index currently open in the taint modal
-let taintModalOpenIndex = null;
+var taintModalOpenIndex = null;
 // Original row index currently open in the context modal (drives the
 // per-finding "Run Taint Analysis" button).
-let contextModalOpenIndex = null;
+var contextModalOpenIndex = null;
 // True when the current target has stored LLM analysis results in the DB.
-let hasStoredLlmResults = false;
+var hasStoredLlmResults = false;
 
-// ── Initialization ────────────────────────────────────────────
-
-document.addEventListener('DOMContentLoaded', () => {
-    loadAvailableTargets();
-    setupEventListeners();
-});
-
-/**
- * Load available models, prediction tasks, and binaries from the API.
- */
-async function loadAvailableTargets() {
-    try {
-        const [modelsResponse, binariesResponse] = await Promise.all([
-            fetch('/api/v1/dangerous-functions/available-models'),
-            fetch('/api/v1/binaries/list')
-        ]);
-
-        if (!modelsResponse.ok) {
-            throw new Error(`HTTP ${modelsResponse.status}: ${modelsResponse.statusText}`);
-        }
-        const modelsResult = await modelsResponse.json();
-        const modelsData = modelsResult.data;
-        availableModels = modelsData.models || [];
-        availablePredictions = modelsData.prediction_tasks || [];
-
-        if (binariesResponse.ok) {
-            const binariesResult = await binariesResponse.json();
-            availableBinaries = binariesResult.data?.items || [];
-        }
-
-        // Check for binary_id URL parameter before populating dropdowns
-        const binaryId = getUrlParameter('binary_id');
-        if (binaryId) {
-            const binary = availableBinaries.find(b => String(b.id) === String(binaryId));
-            if (binary) {
-                selectBinaryTarget(binary);
-                return;
-            }
-        }
-
-        updateTargetDropdown('model');
-    } catch (error) {
-        console.error('Failed to load available targets:', error);
-        showScanError('Failed to load available targets. Please try again.');
+// ── Shared Engine Configuration ───────────────────────────────
+// Wires the shared scan engine (scan_shared.js) to the page-specific LLM and
+// taint behavior. Every referenced function is a hoisted declaration below,
+// and the shared `var` state (lastScanData, ...) is available from
+// scan_shared.js.
+scanConfig.availableModelsEndpoint = '/api/v1/dangerous-functions/available-models';
+scanConfig.scanEndpoint = '/api/v1/dangerous-functions/scan';
+scanConfig.scanResultsEndpoint = '/api/v1/dangerous-functions/scan-results';
+scanConfig.paginationStorageKey = 'glyph_scan_results_page_size';
+scanConfig.createResultRow = createResultRow;
+scanConfig.getSortValue = getSortValue;
+scanConfig.afterRenderTable = function () {
+    renderLlmBadges();
+    renderTaintBadges();
+};
+scanConfig.afterTargetDropdown = function () {
+    updateLlmButtonState();
+    updateViewStoredButtonState();
+    updateTaintAllButtonState();
+};
+scanConfig.afterScanButtonState = function () {
+    updateLlmButtonState();
+    updateTaintAllButtonState();
+};
+scanConfig.beforeScan = function () {
+    resetLlmState();
+    resetTaintState();
+};
+scanConfig.onDisplayResults = function (data) {
+    // New scan: reset LLM and taint state (stored results are re-fetched below)
+    llmResults = {};
+    llmPendingIndices.clear();
+    llmModalOpenIndex = null;
+    taintResults = {};
+    taintPendingIndices.clear();
+    taintModalOpenIndex = null;
+    // A fresh scan resets stored taint results; a restored stored report
+    // carries its previously stored taint results for pre-population.
+    const results = data.results || [];
+    const storedTaint = Array.isArray(data.taint_results) ? data.taint_results : [];
+    storedTaint.forEach((entry) => {
+        const index = results.findIndex(
+            (r) =>
+                r.function_name === entry.function_name &&
+                r.containing_function === entry.containing_function
+        );
+        if (index === -1) return;
+        taintResults[index] = {
+            status: entry.status === 'success' ? 'success' : 'error',
+            report: entry,
+            user_impacted: entry.user_impacted === true,
+            source: 'stored',
+        };
+    });
+};
+scanConfig.afterNoResults = function () {
+    updateLlmButtonState();
+    updateTaintAllButtonState();
+};
+scanConfig.afterDisplayResults = function (data) {
+    updateLlmButtonState();
+    updateTaintAllButtonState();
+    // Pre-populate badges from stored LLM results for this target (non-blocking)
+    loadStoredLlmResults(data.model_name);
+};
+scanConfig.onStoredResults = function (name) {
+    // Decide whether "Clear LLM Results" is actionable for this target.
+    return refreshStoredLlmFlag(name);
+};
+scanConfig.onDeleteStored = function (name) {
+    // The scan report and LLM results are gone, so reset the in-memory state
+    // and clear the results display for this target.
+    if (lastScanData && lastScanData.model_name === name) {
+        lastScanData = null;
+        llmResults = {};
+        llmModalOpenIndex = null;
+        hideResults();
+        updateLlmButtonState();
+        resetTaintState();
+        updateTaintAllButtonState();
     }
-}
-
-/**
- * Read a URL query parameter.
- * @param {string} name - Parameter name.
- * @returns {string|null} Parameter value or null.
- */
-function getUrlParameter(name) {
-    const params = new URLSearchParams(window.location.search);
-    return params.get(name);
-}
-
-/**
- * Pre-select a binary as the scan target.
- * @param {Object} binary - Binary object with id and name.
- */
-function selectBinaryTarget(binary) {
-    if (targetTypeSelect) {
-        targetTypeSelect.value = 'binary';
-        targetTypeSelect.dispatchEvent(new Event('change'));
-    }
-
-    // Wait for dropdown to populate, then select
-    setTimeout(() => {
-        if (targetSelect) {
-            targetSelect.value = String(binary.id);
-            updateScanButtonState();
-            checkStoredResults();
-        }
-    }, 100);
-}
-
-/**
- * Setup event listeners for controls.
- */
-function setupEventListeners() {
-    if (targetTypeSelect) {
-        targetTypeSelect.addEventListener('change', (e) => {
-            updateTargetDropdown(e.target.value);
-        });
-    }
-
-    if (targetSelect) {
-        targetSelect.addEventListener('change', () => {
-            updateScanButtonState();
-            checkStoredResults();
-        });
-    }
-
-    if (scanBtn) {
-        scanBtn.addEventListener('click', runScan);
-    }
-
-    if (modalCloseBtn) {
-        modalCloseBtn.addEventListener('click', closeModal);
-    }
-
-    // Close modal on background click
-    if (contextModal) {
-        contextModal.addEventListener('click', (e) => {
-            if (e.target === contextModal) {
-                closeModal();
-            }
-        });
-    }
-
+    hasStoredLlmResults = false;
+    updateClearLlmButtonState();
+};
+scanConfig.onCloseModal = function () {
+    contextModalOpenIndex = null;
+    updateTaintButtonState();
+};
+scanConfig.setupExtraListeners = function () {
     if (llmCheckBtn) {
         llmCheckBtn.addEventListener('click', runLLMAnalysis);
     }
-
     if (llmModalCloseBtn) {
         llmModalCloseBtn.addEventListener('click', closeLlmModal);
     }
-
     // Close LLM modal on background click
     if (llmModal) {
         llmModal.addEventListener('click', (e) => {
@@ -231,7 +172,6 @@ function setupEventListeners() {
             }
         });
     }
-
     if (llmModalRetryBtn) {
         llmModalRetryBtn.addEventListener('click', () => {
             if (llmModalOpenIndex !== null) {
@@ -239,7 +179,6 @@ function setupEventListeners() {
             }
         });
     }
-
     // Run Taint Analysis (per-finding action from the context modal)
     if (taintAnalyzeBtn) {
         taintAnalyzeBtn.addEventListener('click', () => {
@@ -248,16 +187,13 @@ function setupEventListeners() {
             }
         });
     }
-
     // Run Taint Analysis (batch action from the scan results page)
     if (taintAllBtn) {
         taintAllBtn.addEventListener('click', runTaintAnalysisAll);
     }
-
     if (taintModalCloseBtn) {
         taintModalCloseBtn.addEventListener('click', closeTaintModal);
     }
-
     // Close taint modal on background click
     if (taintModal) {
         taintModal.addEventListener('click', (e) => {
@@ -266,54 +202,20 @@ function setupEventListeners() {
             }
         });
     }
-
-    if (viewStoredBtn) {
-        viewStoredBtn.addEventListener('click', viewStoredResults);
-    }
-
     if (clearStoredBtn) {
         clearStoredBtn.addEventListener('click', clearStoredResults);
     }
-
-    if (deleteStoredBtn) {
-        deleteStoredBtn.addEventListener('click', deleteStoredResults);
+};
+scanConfig.onEscapeKey = function () {
+    if (llmModal && !llmModal.classList.contains('is-hidden')) {
+        closeLlmModal();
     }
+    if (taintModal && !taintModal.classList.contains('is-hidden')) {
+        closeTaintModal();
+    }
+};
 
-    // Close modals on Escape key
-    document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        if (contextModal && !contextModal.classList.contains('is-hidden')) {
-            closeModal();
-        }
-        if (llmModal && !llmModal.classList.contains('is-hidden')) {
-            closeLlmModal();
-        }
-        if (taintModal && !taintModal.classList.contains('is-hidden')) {
-            closeTaintModal();
-        }
-    });
-
-    // Column sorting: clicking a sortable table header sorts the results
-    // table by that column (toggles direction on repeat clicks).
-    document.querySelectorAll('.scan-results-table th[data-sort]').forEach((th) => {
-        th.addEventListener('click', () => {
-            toggleSort(th.getAttribute('data-sort'));
-        });
-    });
-}
-
-// ── Column Sorting ────────────────────────────────────────────
-
-/**
- * Numeric sort order for severity levels (Critical first), mirroring the
- * backend catalog order so the table can be sorted by severity rank.
- * @param {string} severity - Severity label.
- * @returns {number}
- */
-function severityRank(severity) {
-    const rank = { critical: 0, high: 1, medium: 2, low: 3 };
-    return rank[String(severity || '').toLowerCase()] ?? 99;
-}
+// ── Column Sorting (page-specific ranks) ──────────────────────
 
 /**
  * LLM status rank used when sorting by the LLM column.
@@ -383,492 +285,94 @@ function getSortValue(key, finding, originalIndex) {
     }
 }
 
+// ── Results Table Rows ────────────────────────────────────────
+
 /**
- * Toggle the sort on a column. Clicking the currently sorted column flips
- * its direction; clicking a different column sorts ascending.
- * @param {string} key - Column key from the header's data-sort attribute.
+ * Create a table row for a scan result.
+ * @param {Object} result - Scan result object.
+ * @param {number} index - Row index for data attribute.
+ * @returns {HTMLTableRowElement}
  */
-function toggleSort(key) {
-    if (!lastScanData || !Array.isArray(lastScanData.results)) return;
+function createResultRow(result, index) {
+    const row = document.createElement('tr');
+    row.setAttribute('data-index', index);
+    row.classList.add('hover-row', 'clickable-row');
 
-    if (sortState.key === key) {
-        sortState.direction = sortState.direction === 'asc' ? 'desc' : 'asc';
-    } else {
-        sortState = { key, direction: 'asc' };
-    }
+    const severityClass = result.severity.toLowerCase();
+    const entrypoint = result.entrypoint ? '0x' + result.entrypoint : 'N/A';
 
-    applySort();
+    row.innerHTML = `
+        <td>${window.Glyph.common.escapeHtml(result.function_name)}</td>
+        <td>${window.Glyph.common.escapeHtml(result.containing_function)}</td>
+        <td><span class="severity-badge ${severityClass}">${window.Glyph.common.escapeHtml(result.severity)}</span></td>
+        <td class="taint-cell"><span class="taint-status-text taint-status-placeholder">&ndash;</span></td>
+        <td class="llm-cell"><span class="llm-verdict-text llm-verdict-placeholder">&ndash;</span></td>
+    `;
+
+    // Make entire row clickable
+    row.addEventListener('click', () => {
+        contextModalOpenIndex = index;
+        openContextModal(result);
+        updateTaintButtonState();
+    });
+
+    return row;
 }
 
 /**
- * Sort the displayed rows according to sortState and re-render the table
- * body. Rows keep their original data-index so LLM badges stay attached to
- * the right finding.
+ * Open the usage context modal with result details.
+ * @param {Object} result - Scan result object.
  */
-function applySort() {
-    if (!lastScanData || !Array.isArray(lastScanData.results)) return;
-    const results = lastScanData.results;
+function openContextModal(result) {
+    const modalFunctionName = document.getElementById('modal-function-name');
+    const modalContainingFunction = document.getElementById('modal-containing-function');
+    const modalSeverity = document.getElementById('modal-severity');
+    const modalCwe = document.getElementById('modal-cwe');
+    const modalDescription = document.getElementById('modal-description');
+    const modalSafeAlternative = document.getElementById('modal-safe-alternative');
+    const modalUsageContext = document.getElementById('modal-usage-context');
+    const containingCodeSection = document.getElementById('containing-code-section');
+    const modalContainingCode = document.getElementById('modal-containing-code');
 
-    const indices = results.map((_, i) => i);
-    if (sortState.key) {
-        const dir = sortState.direction === 'asc' ? 1 : -1;
-        indices.sort((a, b) => {
-            const va = getSortValue(sortState.key, results[a], a);
-            const vb = getSortValue(sortState.key, results[b], b);
-            if (va < vb) return -1 * dir;
-            if (va > vb) return 1 * dir;
-            return a - b; // stable tie-break by original position
-        });
+    if (modalFunctionName) modalFunctionName.textContent = result.function_name;
+    if (modalContainingFunction) modalContainingFunction.textContent = result.containing_function;
+
+    // Severity with colored badge
+    if (modalSeverity) {
+        const severityClass = (result.severity || '').toLowerCase();
+        modalSeverity.innerHTML = `<span class="severity-badge ${severityClass}">${window.Glyph.common.escapeHtml(result.severity)}</span>`;
     }
-    displayOrder = indices;
 
-    updateSortIndicators();
-    renderResultsTable();
-}
+    if (modalCwe) modalCwe.textContent = result.cwe;
+    if (modalDescription) modalDescription.textContent = result.description;
+    if (modalSafeAlternative) modalSafeAlternative.textContent = result.safe_alternative;
 
-/**
- * Update the aria-sort attribute and indicator on the table headers.
- */
-function updateSortIndicators() {
-    document.querySelectorAll('.scan-results-table th[data-sort]').forEach((th) => {
-        if (th.getAttribute('data-sort') === sortState.key) {
-            th.setAttribute('aria-sort', sortState.direction === 'asc' ? 'ascending' : 'descending');
+    if (modalUsageContext) {
+        const contextLines = result.usage_context || [];
+        if (contextLines.length > 0) {
+            modalUsageContext.textContent = contextLines.join('\n');
         } else {
-            th.setAttribute('aria-sort', 'none');
-        }
-    });
-}
-
-/**
- * Render the results table body using the current display order.
- */
-function renderResultsTable() {
-    if (!scanResultsBody) return;
-    scanResultsBody.innerHTML = '';
-    displayOrder.forEach((originalIndex) => {
-        const row = createResultRow(lastScanData.results[originalIndex], originalIndex);
-        scanResultsBody.appendChild(row);
-    });
-    renderLlmBadges();
-    renderTaintBadges();
-
-    // The table body was re-rendered, so the pagination instance's cached
-    // row list is stale: re-read the rows and re-apply the current page.
-    if (scanPagination) {
-        const table = document.querySelector('.scan-results-table');
-        const tbody = table ? table.querySelector('tbody') : null;
-        if (tbody) {
-            scanPagination.rows = Array.from(tbody.querySelectorAll('tr'));
-            scanPagination._applyClientPagination();
+            modalUsageContext.textContent = '(No usage context available)';
         }
     }
-}
 
-/**
- * Update the target dropdown based on selected target type.
- * @param {string} type - 'model', 'prediction', or 'binary'
- */
-function updateTargetDropdown(type) {
-    if (!targetSelect) return;
-
-    targetSelect.disabled = true;
-    targetSelect.innerHTML = '<option value="">Loading...</option>';
-    scanBtn.disabled = true;
-    updateLlmButtonState();
-    updateViewStoredButtonState();
-    updateTaintAllButtonState();
-
-    let targets;
-    if (type === 'model') {
-        targets = availableModels;
-    } else if (type === 'prediction') {
-        targets = availablePredictions;
-    } else if (type === 'binary') {
-        targets = availableBinaries;
-    }
-
-    if (targets.length === 0) {
-        targetSelect.innerHTML = '<option value="">No targets available</option>';
-        targetSelect.disabled = true;
-        updateViewStoredButtonState();
-        updateTaintAllButtonState();
-        return;
-    }
-
-    targetSelect.innerHTML = '<option value="">Select a target...</option>';
-    targets.forEach((target) => {
-        const option = document.createElement('option');
-        if (type === 'binary') {
-            // For binaries, value is the id and text is the name
-            option.value = target.id;
-            option.textContent = target.name;
+    // Show containing function code if available
+    if (containingCodeSection && modalContainingCode) {
+        const code = result.containing_function_code || '';
+        if (code) {
+            modalContainingCode.textContent = code;
+            containingCodeSection.classList.remove('is-hidden');
         } else {
-            option.value = target;
-            option.textContent = target;
-        }
-        targetSelect.appendChild(option);
-    });
-
-    targetSelect.disabled = false;
-    updateLlmButtonState();
-    updateViewStoredButtonState();
-    updateTaintAllButtonState();
-}
-
-/**
- * True when a scan has already been performed for the currently selected
- * target, either a fresh scan in this session or a stored report that has
- * been loaded for the target (freshly scanned or restored from the database).
- * The scan button is disabled in that state to avoid redundant scans; it is
- * re-enabled when the stored results are deleted or the target changes.
- * @returns {boolean} Whether the current target has already been scanned.
- */
-function hasScannedCurrentTarget() {
-    return isCurrentTargetResultsLoaded() || hasFindingsForCurrentTarget();
-}
-
-/**
- * Update scan button state based on target selection.
- * The button is disabled while no target is selected, while a scan is in
- * flight, and once a scan has already been performed for the selected target
- * (its results are on screen from a fresh scan or a restored stored report).
- * The "Check with LLM" button follows the same target-selection rule.
- */
-function updateScanButtonState() {
-    if (!scanBtn || !targetSelect) return;
-    scanBtn.disabled =
-        scanInProgress || !targetSelect.value || hasScannedCurrentTarget();
-    updateLlmButtonState();
-    updateViewStoredButtonState();
-    updateTaintAllButtonState();
-}
-
-// ── Scan Execution ────────────────────────────────────────────
-
-/**
- * Determine the display name of the currently selected target.
- * @returns {string|null} Target name, or null when no target is selected.
- */
-function getCurrentTargetName() {
-    if (!targetTypeSelect || !targetSelect || !targetSelect.value) return null;
-
-    const targetType = targetTypeSelect.value;
-    const targetValue = targetSelect.value;
-
-    if (targetType === 'binary') {
-        const binary = availableBinaries.find(b => b.id === parseInt(targetValue, 10));
-        return binary ? binary.name : `Binary ${targetValue}`;
-    }
-    return targetValue;
-}
-
-/**
- * True when the last scan produced findings for the currently selected target.
- * @returns {boolean} Whether findings are available for the current target.
- */
-function hasFindingsForCurrentTarget() {
-    return !!(
-        lastScanData &&
-        Array.isArray(lastScanData.results) &&
-        lastScanData.results.length > 0 &&
-        lastScanData.model_name === getCurrentTargetName()
-    );
-}
-
-/**
- * Perform a scan request for the currently selected target.
- * @returns {Promise<{data: Object, targetName: string}>} Scan report data and display name.
- */
-async function performScan() {
-    if (!targetSelect || !targetSelect.value) {
-        throw new Error('No target selected');
-    }
-
-    const targetType = targetTypeSelect ? targetTypeSelect.value : 'model';
-    const targetValue = targetSelect.value;
-    const targetName = getCurrentTargetName() || targetValue;
-
-    let body;
-    if (targetType === 'binary') {
-        body = { binaryId: parseInt(targetValue, 10) };
-    } else if (targetType === 'model') {
-        body = { modelName: targetValue };
-    } else {
-        body = { taskName: targetValue };
-    }
-
-    const response = await fetch('/api/v1/dangerous-functions/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-        const errorMsg = result.error?.message || `Scan failed (${response.status})`;
-        throw new Error(errorMsg);
-    }
-
-    return { data: result.data, targetName };
-}
-
-/**
- * Run the dangerous function scan.
- */
-async function runScan() {
-    if (!targetSelect || !targetSelect.value) return;
-
-    // UI: Show loading state
-    setScanLoading(true);
-    scanInProgress = true;
-    hideResults();
-    hideError();
-    hideStoredResultsBanner();
-    resetLlmState();
-    resetTaintState();
-
-    try {
-        const { data, targetName } = await performScan();
-        displayResults(data, targetName);
-        // The fresh scan just overwrote the stored report for this target
-        storedReportCache[targetName] = data;
-        // Re-evaluate the banner now that this target has a stored report
-        checkStoredResults();
-    } catch (error) {
-        console.error('Scan failed:', error);
-        showScanError(error.message || 'Scan failed. Please try again.');
-    } finally {
-        scanInProgress = false;
-        setScanLoading(false);
-    }
-}
-
-/**
- * Set the scan button loading state.
- * @param {boolean} loading - Whether the scan is in progress.
- */
-function setScanLoading(loading) {
-    if (!scanBtn) return;
-
-    if (loading) {
-        scanBtn.disabled = true;
-    } else {
-        updateScanButtonState();
-    }
-
-    const btnText = scanBtn.querySelector('.btn-text');
-    const btnLoading = scanBtn.querySelector('.btn-loading');
-
-    if (btnText) btnText.classList.toggle('is-hidden', loading);
-    if (btnLoading) btnLoading.classList.toggle('is-hidden', !loading);
-}
-
-// ── Results Display ───────────────────────────────────────────
-
-/**
- * Display scan results.
- * @param {Object} data - Scan report data.
- * @param {string} targetName - Name of the scanned target.
- */
-function displayResults(data, targetName) {
-    // Update summary
-    if (scanTargetNameEl) scanTargetNameEl.textContent = targetName;
-    if (criticalCountEl) criticalCountEl.textContent = data.critical_count || 0;
-    if (highCountEl) highCountEl.textContent = data.high_count || 0;
-    if (mediumCountEl) mediumCountEl.textContent = data.medium_count || 0;
-    if (lowCountEl) lowCountEl.textContent = data.low_count || 0;
-    if (totalCountEl) totalCountEl.textContent = data.total_found || 0;
-    if (totalScannedEl) totalScannedEl.textContent = data.total_functions_scanned || 0;
-
-    const results = data.results || [];
-
-    // New scan: reset LLM and sort state (stored results are re-fetched below)
-    lastScanData = data;
-    llmResults = {};
-    llmPendingIndices.clear();
-    llmModalOpenIndex = null;
-    sortState = { key: null, direction: 'asc' };
-    displayOrder = results.map((_, i) => i);
-
-    // A fresh scan resets stored taint results; a restored stored report
-    // carries its previously stored taint results for pre-population.
-    taintResults = {};
-    taintPendingIndices.clear();
-    taintModalOpenIndex = null;
-    const storedTaint = Array.isArray(data.taint_results) ? data.taint_results : [];
-    storedTaint.forEach((entry) => {
-        const index = results.findIndex(
-            (r) =>
-                r.function_name === entry.function_name &&
-                r.containing_function === entry.containing_function
-        );
-        if (index === -1) return;
-        taintResults[index] = {
-            status: entry.status === 'success' ? 'success' : 'error',
-            report: entry,
-            user_impacted: entry.user_impacted === true,
-            source: 'stored',
-        };
-    });
-
-    // A scan has now been performed (or a stored report restored) for this
-    // target, so the Scan button must be disabled until the target changes
-    // or the stored results are deleted.
-    updateScanButtonState();
-
-    if (results.length === 0) {
-        // No dangerous functions found
-        scanSummary.classList.remove('is-hidden');
-        scanResultsContainer.classList.add('is-hidden');
-        noResultsMessage.classList.remove('is-hidden');
-        updateLlmButtonState();
-        updateTaintAllButtonState();
-        return;
-    }
-
-    // Show results
-    scanSummary.classList.remove('is-hidden');
-    scanResultsContainer.classList.remove('is-hidden');
-    noResultsMessage.classList.add('is-hidden');
-
-    // Build results table (in the current display order; unsorted after a new scan)
-    updateSortIndicators();
-    renderResultsTable();
-    updateLlmButtonState();
-    updateTaintAllButtonState();
-
-    // Pre-populate badges from stored LLM results for this target (non-blocking)
-    loadStoredLlmResults(data.model_name);
-
-    // Initialize pagination
-    const paginationEl = document.getElementById('scan-results-pagination');
-    if (paginationEl) {
-        paginationEl.classList.remove('is-hidden');
-        scanPagination = new Pagination({
-            tableSelector: '.scan-results-table',
-            paginationSelector: '#scan-results-pagination',
-            defaultPageSize: 10,
-            pageSizes: [10, 25, 50, 100],
-            storageKey: 'glyph_scan_results_page_size'
-        });
-        scanPagination.init();
-    }
-}
-
-// ── Stored Scan Results ───────────────────────────────────────
-
-/**
- * Check whether the currently selected target has stored scan results and
- * show the banner when it does. When the target has a stored report but no
- * scan results are currently displayed on the page, the stored report (and
- * its stored LLM analysis results) is displayed immediately, so results
- * appear dynamically on target selection instead of only after a page
- * refresh or an explicit click.
- */
-async function checkStoredResults() {
-    const targetName = getCurrentTargetName();
-    if (!targetName) {
-        hideStoredResultsBanner();
-        updateViewStoredButtonState();
-        return;
-    }
-
-    let report = storedReportCache[targetName];
-    if (!report) {
-        try {
-            const response = await fetch(
-                `/api/v1/dangerous-functions/scan-results?target_name=${encodeURIComponent(targetName)}`
-            );
-            if (!response.ok) {
-                updateViewStoredButtonState();
-                return;
-            }
-            const result = await response.json();
-            report = result.data || null;
-            storedReportCache[targetName] = report;
-        } catch (error) {
-            console.warn('Failed to check stored scan results:', error);
-            updateViewStoredButtonState();
-            return;
+            containingCodeSection.classList.add('is-hidden');
         }
     }
 
-    // A target may have been changed while the request was in flight
-    if (getCurrentTargetName() !== targetName) return;
-
-    // The banner shows whenever a stored scan report exists for the target,
-    // even when the report has no findings (a zero-finding scan is still
-    // worth restoring later).
-    if (!report) {
-        hideStoredResultsBanner();
-        updateViewStoredButtonState();
-        return;
+    if (contextModal) {
+        contextModal.classList.remove('is-hidden');
     }
-
-    if (storedResultsText) {
-        storedResultsText.textContent =
-            `Stored scan results available for this target ` +
-            `(${report.total_found || 0} finding${(report.total_found || 0) === 1 ? '' : 's'}).`;
-    }
-    if (storedResultsBanner) storedResultsBanner.classList.remove('is-hidden');
-
-    // Decide whether "Clear LLM Results" is actionable for this target.
-    await refreshStoredLlmFlag(targetName);
-
-    // Dynamically show the stored scan results (and their LLM analysis
-    // badges) as soon as the target is selected. If results for this target
-    // are already on screen (e.g., right after a fresh scan or a manual
-    // "View Stored Results"), skip the re-render to avoid a flicker.
-    if (!hasFindingsForCurrentTarget()) {
-        displayResults(report, targetName);
-    }
-
-    // The stored report is now on screen (or was already), so the
-    // "View Stored Results" button has nothing left to load.
-    updateViewStoredButtonState();
 }
 
-/**
- * Display the cached stored scan results for the current target.
- */
-function viewStoredResults() {
-    const targetName = getCurrentTargetName();
-    const report = targetName ? storedReportCache[targetName] : null;
-    if (!report || !Array.isArray(report.results)) return;
-    displayResults(report, targetName);
-    // The stored report is now on screen, so the "View Stored Results"
-    // button no longer has anything to load.
-    updateViewStoredButtonState();
-    // The stored report is still in the database, so re-check the banner
-    // instead of hiding it.
-    checkStoredResults();
-}
-
-/**
- * True when the results currently displayed on the page belong to the
- * currently selected target (from a fresh scan or a loaded stored report).
- * @returns {boolean} Whether the current target's results are on screen.
- */
-function isCurrentTargetResultsLoaded() {
-    const targetName = getCurrentTargetName();
-    return !!(targetName && lastScanData && lastScanData.model_name === targetName);
-}
-
-/**
- * Enable the "View Stored Results" button only while the current target has
- * a stored report whose results are not already displayed on the page. Once
- * the stored results have been loaded (or a fresh scan ran for the target),
- * the button is disabled until the target changes or the results are
- * cleared/deleted.
- */
-function updateViewStoredButtonState() {
-    if (!viewStoredBtn) return;
-    const targetName = getCurrentTargetName();
-    const hasStoredReport = !!(targetName && storedReportCache[targetName]);
-    viewStoredBtn.disabled =
-        scanInProgress || !hasStoredReport || isCurrentTargetResultsLoaded();
-}
+// ── Stored LLM Results ────────────────────────────────────────
 
 /**
  * Clear the stored LLM analysis results for the current target.
@@ -919,66 +423,6 @@ async function clearStoredResults() {
 }
 
 /**
- * Delete the stored scan report and LLM results for the current target.
- *
- * Both the scan report and the stored LLM results are removed, and the
- * results display is reset so no stale data remains on the page.
- */
-async function deleteStoredResults() {
-    const targetName = getCurrentTargetName();
-    if (!targetName || !deleteStoredBtn) return;
-
-    const btnText = deleteStoredBtn.querySelector('.btn-text');
-    const btnLoading = deleteStoredBtn.querySelector('.btn-loading');
-    deleteStoredBtn.disabled = true;
-    if (btnText) btnText.classList.add('is-hidden');
-    if (btnLoading) btnLoading.classList.remove('is-hidden');
-
-    try {
-        const response = await fetch(
-            `/api/v1/dangerous-functions/scan-results?target_name=${encodeURIComponent(targetName)}`,
-            { method: 'DELETE' }
-        );
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-        delete storedReportCache[targetName];
-        // The scan report and LLM results are gone, so reset the in-memory
-        // state and clear the results display for this target.
-        if (lastScanData && lastScanData.model_name === targetName) {
-            lastScanData = null;
-            llmResults = {};
-            llmModalOpenIndex = null;
-            hideResults();
-            updateLlmButtonState();
-            resetTaintState();
-            updateTaintAllButtonState();
-        }
-        hasStoredLlmResults = false;
-        updateClearLlmButtonState();
-        hideStoredResultsBanner();
-        // The stored report is gone, so a new scan is possible again for this
-        // target: re-enable the Scan button.
-        updateScanButtonState();
-    } catch (error) {
-        console.error('Failed to delete stored scan results:', error);
-        showScanError('Failed to delete stored scan results. Please try again.');
-    } finally {
-        deleteStoredBtn.disabled = false;
-        if (btnText) btnText.classList.remove('is-hidden');
-        if (btnLoading) btnLoading.classList.add('is-hidden');
-    }
-}
-
-/**
- * Hide the stored results banner.
- */
-function hideStoredResultsBanner() {
-    if (storedResultsBanner) storedResultsBanner.classList.add('is-hidden');
-    updateViewStoredButtonState();
-}
-
-/**
  * Refresh whether the current target has stored LLM results and update the
  * "Clear LLM Results" button state accordingly.
  * @param {string} targetName - The target to check.
@@ -1021,103 +465,7 @@ function updateClearLlmButtonState() {
     clearStoredBtn.disabled = !hasLlmResultsToClear();
 }
 
-/**
- * Create a table row for a scan result.
- * @param {Object} result - Scan result object.
- * @param {number} index - Row index for data attribute.
- * @returns {HTMLTableRowElement}
- */
-function createResultRow(result, index) {
-    const row = document.createElement('tr');
-    row.setAttribute('data-index', index);
-    row.classList.add('hover-row', 'clickable-row');
-
-    const severityClass = result.severity.toLowerCase();
-    const entrypoint = result.entrypoint ? '0x' + result.entrypoint : 'N/A';
-
-    row.innerHTML = `
-        <td>${escapeHtml(result.function_name)}</td>
-        <td>${escapeHtml(result.containing_function)}</td>
-        <td><span class="severity-badge ${severityClass}">${escapeHtml(result.severity)}</span></td>
-        <td class="taint-cell"><span class="taint-status-text taint-status-placeholder">&ndash;</span></td>
-        <td class="llm-cell"><span class="llm-verdict-text llm-verdict-placeholder">&ndash;</span></td>
-    `;
-
-    // Make entire row clickable
-    row.addEventListener('click', () => {
-        contextModalOpenIndex = index;
-        openContextModal(result);
-        updateTaintButtonState();
-    });
-
-    return row;
-}
-
-/**
- * Open the usage context modal with result details.
- * @param {Object} result - Scan result object.
- */
-function openContextModal(result) {
-    const modalFunctionName = document.getElementById('modal-function-name');
-    const modalContainingFunction = document.getElementById('modal-containing-function');
-    const modalSeverity = document.getElementById('modal-severity');
-    const modalCwe = document.getElementById('modal-cwe');
-    const modalDescription = document.getElementById('modal-description');
-    const modalSafeAlternative = document.getElementById('modal-safe-alternative');
-    const modalUsageContext = document.getElementById('modal-usage-context');
-    const containingCodeSection = document.getElementById('containing-code-section');
-    const modalContainingCode = document.getElementById('modal-containing-code');
-
-    if (modalFunctionName) modalFunctionName.textContent = result.function_name;
-    if (modalContainingFunction) modalContainingFunction.textContent = result.containing_function;
-
-    // Severity with colored badge
-    if (modalSeverity) {
-        const severityClass = (result.severity || '').toLowerCase();
-        modalSeverity.innerHTML = `<span class="severity-badge ${severityClass}">${escapeHtml(result.severity)}</span>`;
-    }
-
-    if (modalCwe) modalCwe.textContent = result.cwe;
-    if (modalDescription) modalDescription.textContent = result.description;
-    if (modalSafeAlternative) modalSafeAlternative.textContent = result.safe_alternative;
-
-    if (modalUsageContext) {
-        const contextLines = result.usage_context || [];
-        if (contextLines.length > 0) {
-            modalUsageContext.textContent = contextLines.join('\n');
-        } else {
-            modalUsageContext.textContent = '(No usage context available)';
-        }
-    }
-
-    // Show containing function code if available
-    if (containingCodeSection && modalContainingCode) {
-        const code = result.containing_function_code || '';
-        if (code) {
-            modalContainingCode.textContent = code;
-            containingCodeSection.classList.remove('is-hidden');
-        } else {
-            containingCodeSection.classList.add('is-hidden');
-        }
-    }
-
-    if (contextModal) {
-        contextModal.classList.remove('is-hidden');
-    }
-}
-
-/**
- * Close the usage context modal.
- */
-function closeModal() {
-    if (contextModal) {
-        contextModal.classList.add('is-hidden');
-    }
-    contextModalOpenIndex = null;
-    updateTaintButtonState();
-}
-
-// ── LLM Analysis ──────────────────────────────────────
+// ── LLM Analysis ──────────────────────────────────────────────
 
 /**
  * Reset LLM state at the start of a new scan.
@@ -1330,10 +678,10 @@ function renderLlmBadges() {
  *  - a spinner while taint analysis is in flight,
  *  - a placeholder "–" when no analysis has been run,
  *  - an "Error" badge on failure,
- *  - a checkbox (checked when the sink is user-reachable) plus a short
- *    status label on success.
+ *  - a short status badge on success ("User-reachable" when the sink is
+ *    reachable from user input, "Not reachable" otherwise).
  *
- * Clicking the badge/checkbox opens the taint analysis modal for that row.
+ * Clicking a badge opens the taint analysis modal for that row.
  */
 function renderTaintBadges() {
     if (!scanResultsBody) return;
@@ -1380,42 +728,27 @@ function renderTaintBadges() {
 
         const impacted = entry.user_impacted === true;
 
-        const label = document.createElement('label');
-        label.className = 'taint-checkbox-label';
-        label.title = impacted
+        const badge = document.createElement('button');
+        badge.type = 'button';
+        badge.className = impacted
+            ? 'taint-status-text taint-status-impacted'
+            : 'taint-status-text taint-status-safe';
+        badge.textContent = impacted ? 'User-reachable' : 'Not reachable';
+        badge.title = impacted
             ? 'Taint analysis found user input can reach this sink'
             : 'Taint analysis found no user input reaching this sink';
-
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.className = 'taint-checkbox';
-        checkbox.checked = impacted;
-        checkbox.setAttribute(
+        badge.setAttribute(
             'aria-label',
             impacted
-                ? `User input can reach the sink of ${findingName}`
-                : `User input cannot reach the sink of ${findingName}`
+                ? `User input can reach the sink of ${findingName}. View taint analysis`
+                : `User input cannot reach the sink of ${findingName}. View taint analysis`
         );
-        checkbox.addEventListener('click', (e) => {
+        badge.addEventListener('click', (e) => {
             e.stopPropagation();
             openTaintModal(index);
         });
-        checkbox.addEventListener('change', (e) => {
-            // State is canonical: clicking opens the modal instead of toggling.
-            e.preventDefault();
-            checkbox.checked = impacted;
-        });
-
-        const status = document.createElement('span');
-        status.className = impacted
-            ? 'taint-status-text taint-status-impacted'
-            : 'taint-status-text taint-status-safe';
-        status.textContent = impacted ? 'User-reachable' : 'Not reachable';
-
-        label.appendChild(checkbox);
-        label.appendChild(status);
         cell.innerHTML = '';
-        cell.appendChild(label);
+        cell.appendChild(badge);
     });
 }
 
@@ -1773,7 +1106,7 @@ function openLlmModal(index) {
         elAnalysis.innerHTML =
             typeof renderMarkdown === 'function'
                 ? renderMarkdown(entry.analysis || '')
-                : escapeHtml(entry.analysis || '');
+                : window.Glyph.common.escapeHtml(entry.analysis || '');
     }
 
     llmModal.classList.remove('is-hidden');
@@ -2098,10 +1431,10 @@ function renderTaintReport(report) {
                 if (c.is_entry_point) flags.push('entry');
                 if (c.is_input_receiver) flags.push('input');
                 tr.innerHTML = `
-                    <td>${escapeHtml(c.function_name)}</td>
-                    <td>${escapeHtml(ep)}</td>
-                    <td>${escapeHtml(String(c.depth))}</td>
-                    <td>${escapeHtml(flags.join(', ') || '—')}</td>
+                    <td>${window.Glyph.common.escapeHtml(c.function_name)}</td>
+                    <td>${window.Glyph.common.escapeHtml(ep)}</td>
+                    <td>${window.Glyph.common.escapeHtml(String(c.depth))}</td>
+                    <td>${window.Glyph.common.escapeHtml(flags.join(', ') || '—')}</td>
                 `;
                 taintCallersBody.appendChild(tr);
             });
@@ -2138,37 +1471,10 @@ function closeTaintModal() {
 // ── UI Helpers ────────────────────────────────────────────────
 
 /**
- * Hide all results sections.
- */
-function hideResults() {
-    if (scanSummary) scanSummary.classList.add('is-hidden');
-    if (scanResultsContainer) scanResultsContainer.classList.add('is-hidden');
-    if (noResultsMessage) noResultsMessage.classList.add('is-hidden');
-    hideStoredResultsBanner();
-}
-
-/**
- * Show a scan error message.
- * @param {string} message - Error message to display.
- */
-function showScanError(message) {
-    hideResults();
-    if (scanErrorMessage) scanErrorMessage.textContent = message;
-    if (scanError) scanError.classList.remove('is-hidden');
-}
-
-/**
  * Show the error banner without hiding existing results (for LLM failures).
  * @param {string} message - Error message to display.
  */
 function showErrorBanner(message) {
     if (scanErrorMessage) scanErrorMessage.textContent = message;
     if (scanError) scanError.classList.remove('is-hidden');
-}
-
-/**
- * Hide the scan error message.
- */
-function hideError() {
-    if (scanError) scanError.classList.add('is-hidden');
 }

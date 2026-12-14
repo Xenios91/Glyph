@@ -253,6 +253,28 @@ class BinaryUploadService:
         )
         return binary_id, file_path
 
+    async def _get_owned_binary(self, binary_id: int, user_id: int) -> Any:
+        """Fetch a binary and validate that the requesting user owns it.
+
+        Args:
+            binary_id: The binary to fetch.
+            user_id: The requesting user's ID.
+
+        Returns:
+            The Binary ORM object.
+
+        Raises:
+            BinaryNotFoundError: If binary doesn't exist.
+            BinaryAccessError: If user doesn't own the binary.
+
+        """
+        binary = await BinaryRepository.get(binary_id)
+        if binary is None:
+            raise BinaryNotFoundError(binary_id)
+        if binary.uploaded_by != user_id:
+            raise BinaryAccessError(binary_id, user_id)
+        return binary
+
     async def delete_binary(self, binary_id: int, user_id: int) -> None:
         """Delete binary with ownership validation and file cleanup.
 
@@ -265,11 +287,7 @@ class BinaryUploadService:
             BinaryAccessError: If user doesn't own the binary.
 
         """
-        binary = await BinaryRepository.get(binary_id)
-        if binary is None:
-            raise BinaryNotFoundError(binary_id)
-        if binary.uploaded_by != user_id:
-            raise BinaryAccessError(binary_id, user_id)
+        binary = await self._get_owned_binary(binary_id, user_id)
 
         # Clean up file from disk
         await self.cleanup_file(binary.file_path)
@@ -293,12 +311,7 @@ class BinaryUploadService:
             BinaryAccessError: If user doesn't own the binary.
 
         """
-        binary = await BinaryRepository.get(binary_id)
-        if binary is None:
-            raise BinaryNotFoundError(binary_id)
-        if binary.uploaded_by != user_id:
-            raise BinaryAccessError(binary_id, user_id)
-        return binary
+        return await self._get_owned_binary(binary_id, user_id)
 
     async def list_binaries(
         self,

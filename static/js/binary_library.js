@@ -248,7 +248,7 @@
      */
     async function deleteBinary(binaryId, binaryName) {
         var nameText = binaryName ? ' "' + binaryName + '"' : '';
-        var confirmed = await showConfirm({
+        var confirmed = await window.Glyph.common.showConfirm({
             title: 'Delete Binary',
             message: 'Are you sure you want to delete binary' + nameText + '?',
             confirmLabel: 'Delete',
@@ -257,7 +257,7 @@
         if (!confirmed) return;
 
         try {
-            var response = await authenticatedFetch('/api/v1/binaries/binaries/' + binaryId, {
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/binaries/binaries/' + binaryId, {
                 method: 'DELETE'
             });
 
@@ -421,7 +421,7 @@
 
         xhr.open('POST', '/api/v1/binaries/uploadBinary', true);
         // Same-origin request: the auth cookie is sent automatically, matching
-        // how authenticatedFetch() handles FormData uploads (it relies on the
+        // how window.Glyph.common.authenticatedFetch() handles FormData uploads (it relies on the
         // cookie rather than an Authorization header for multipart bodies).
 
         xhr.upload.addEventListener('progress', function (e) {
@@ -547,7 +547,7 @@
         try {
             var queryParams = 'page=' + encodeURIComponent(currentPage) +
                 '&page_size=' + encodeURIComponent(pageSize);
-            var response = await authenticatedFetch('/api/v1/binaries/list?' + queryParams, {
+            var response = await window.Glyph.common.authenticatedFetch('/api/v1/binaries/list?' + queryParams, {
                 headers: { 'Accept': 'application/json' }
             });
 
@@ -586,7 +586,7 @@
             if (paginationEl) {
                 paginationEl.classList.remove('is-hidden');
                 if (!pagination) {
-                    pagination = new Pagination({
+                    pagination = new window.Glyph.common.Pagination({
                         paginationSelector: '#binaries-pagination',
                         defaultPageSize: pageSize,
                         pageSizes: PAGE_SIZES,
@@ -656,13 +656,13 @@
         var date = formatDate(binary.created_at);
         var funcCount = binary.function_count || 0;
 
-        return '<td data-label="Name"><span class="binary-name">' + escapeHtml(binary.name) + '</span></td>' +
+        return '<td data-label="Name"><span class="binary-name">' + window.Glyph.common.escapeHtml(binary.name) + '</span></td>' +
             '<td data-label="Size">' + size + '</td>' +
             '<td data-label="Functions"><span class="function-badge">' + funcCount + '</span></td>' +
             '<td data-label="Uploaded"><span class="date-cell">' + date + '</span></td>' +
             '<td data-label="Actions">' +
                 '<div class="action-group">' +
-                    '<button class="action-btn is-success btn-run-task" data-binary-id="' + binary.id + '" data-binary-name="' + escapeHtml(binary.name) + '" title="Run analysis task">RUN TASK</button>' +
+                    '<button class="action-btn is-success btn-run-task" data-binary-id="' + binary.id + '" data-binary-name="' + window.Glyph.common.escapeHtml(binary.name) + '" title="Run analysis task">RUN TASK</button>' +
                     '<a href="/binary/' + binary.id + '" class="action-btn btn-binary-details" data-binary-id="' + binary.id + '" title="View details">DETAILS</a>' +
                     '<button class="action-btn is-danger btn-delete-binary" data-binary-id="' + binary.id + '" title="Delete binary">DELETE</button>' +
                 '</div>' +

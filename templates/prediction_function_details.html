@@ -9,13 +9,12 @@
         {'label': 'Model', 'value': model_name, 'id': 'model-name'},
         {'label': 'Function', 'value': function_name, 'id': 'function-name'}
     ] %}
-    <nav aria-label="Breadcrumb" class="breadcrumb">
-        <ol class="breadcrumb-list">
-            <li class="breadcrumb-item"><a href="/getPredictions">PREDICTIONS</a></li>
-            <li class="breadcrumb-item"><a href="/getPrediction?task_name={{ task_name | urlencode }}&model_name={{ model_name | urlencode }}">{{ task_name }}</a></li>
-            <li class="breadcrumb-item" aria-current="page"><span>{{ function_name }}</span></li>
-        </ol>
-    </nav>
+    {% set crumbs = [
+        {'label': 'PREDICTIONS', 'href': '/getPredictions'},
+        {'label': task_name, 'href': '/getPrediction?task_name=' ~ task_name | urlencode ~ '&model_name=' ~ model_name | urlencode},
+        {'label': function_name}
+    ] %}
+    {% include 'components/breadcrumb.html' %}
 
     {% include 'components/page_header.html' %}
 
@@ -26,17 +25,21 @@
                 <div class="center-text">
                     <span class="center-text">Predicted Function: </span>
                 </div>
-                <div id="prediction_tokens_div" class="cyber-container is-rounded white-bg token-scroll">
-                    <pre>{{ prediction_tokens }}</pre>
-                </div>
+                {% set tokens = prediction_tokens %}
+                {% set title = None %}
+                {% set wrapper_id = 'prediction_tokens_div' %}
+                {% set block = false %}
+                {% include 'components/token_display.html' %}
             </div>
             <div class="token-card">
                 <div class="center-text">
                     <span>Original Function: </span>
                 </div>
-                <div id="model_tokens_div" class="cyber-container is-rounded white-bg token-scroll">
-                    <pre>{{ model_tokens }}</pre>
-                </div>
+                {% set tokens = model_tokens %}
+                {% set title = None %}
+                {% set wrapper_id = 'model_tokens_div' %}
+                {% set block = false %}
+                {% include 'components/token_display.html' %}
             </div>
         </div>
 

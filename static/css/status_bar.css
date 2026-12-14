@@ -22,7 +22,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all var(--animation-normal) ease;
+    transition: all var(--duration-normal) ease;
     box-shadow: 0 0 12px rgba(125, 216, 216, 0.15);
 }
 
@@ -125,7 +125,7 @@
     cursor: pointer;
     padding: 0 var(--space-xs);
     line-height: 1;
-    transition: color var(--animation-fast) ease;
+    transition: color var(--duration-fast) ease;
 }
 
 .status-bar-close:hover {
@@ -217,7 +217,7 @@
     padding: 0 var(--space-1xs);
     line-height: 1;
     flex-shrink: 0;
-    transition: color var(--animation-fast) ease;
+    transition: color var(--duration-fast) ease;
 }
 
 .status-entry-dismiss:hover {
@@ -436,7 +436,7 @@
     opacity: 0;
     visibility: hidden;
     transform: translateY(4px);
-    transition: all var(--animation-normal) ease;
+    transition: all var(--duration-normal) ease;
     pointer-events: none;
     z-index: 9002;
     box-shadow: 0 0 16px rgba(125, 216, 216, 0.15);

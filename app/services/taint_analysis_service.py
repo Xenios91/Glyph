@@ -14,7 +14,7 @@ not proven flows of attacker-controlled data.
 """
 
 import re
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -319,6 +319,7 @@ class TaintAnalysisService:
         depths = TaintAnalysisService._backward_reachable(graph, sink, MAX_DEPTH)
 
         sink_node = graph.nodes[sink]
+        caller_counts = Counter(sink_node.callers)
         tainted_callers: list[dict[str, Any]] = []
         for name in sorted(depths):
             node = graph.nodes.get(name)
@@ -327,7 +328,7 @@ class TaintAnalysisService:
                     "function_name": name,
                     "entrypoint": node.entrypoint if node else "",
                     "depth": depths[name],
-                    "call_count": sink_node.callers.count(name) if name != sink else 0,
+                    "call_count": caller_counts[name] if name != sink else 0,
                     "is_entry_point": name in entry_points,
                     "is_input_receiver": name in input_receivers,
                 }
@@ -423,6 +424,40 @@ class TaintAnalysisService:
         return report
 
     @staticmethod
+    def _finding_result(base: dict[str, Any], **overrides: Any) -> dict[str, Any]:
+        """Build a finding result dict with the full, fixed key set.
+
+        ``base`` carries the identifying keys (``function_name``,
+        ``containing_function``, ``sink_function`` and, for batch results,
+        ``binary_id``). The analysis-result keys are initialised to empty/safe
+        defaults and then overridden by ``overrides``. Centralising the shape
+        here keeps the result dict identical across the empty, error and
+        success paths so it cannot drift.
+
+        Args:
+            base: Identifying keys for the finding.
+            overrides: Analysis-result fields to set (``status``,
+                ``user_impacted``, ``total_tainted_callers``, the reachability
+                lists and ``error``).
+
+        Returns:
+            Complete finding result dict.
+
+        """
+        result: dict[str, Any] = {
+            "status": "success",
+            "user_impacted": False,
+            "total_tainted_callers": 0,
+            "entry_points_reaching_sink": [],
+            "input_receivers_reaching_sink": [],
+            "tainted_callers": [],
+            "paths": [],
+            "error": "",
+        }
+        result.update(overrides)
+        return {**base, **result}
+
+    @staticmethod
     def _empty_finding_result(finding: dict[str, Any]) -> dict[str, Any]:
         """Build an empty (but valid) success result for a finding.
 
@@ -440,19 +475,13 @@ class TaintAnalysisService:
         function_name = str(finding.get("function_name") or "")
         containing_function = finding.get("containing_function")
         sink = TaintAnalysisService.resolve_sink(function_name, containing_function)
-        return {
-            "function_name": function_name,
-            "containing_function": containing_function or function_name,
-            "sink_function": sink,
-            "status": "success",
-            "user_impacted": False,
-            "total_tainted_callers": 0,
-            "entry_points_reaching_sink": [],
-            "input_receivers_reaching_sink": [],
-            "tainted_callers": [],
-            "paths": [],
-            "error": "",
-        }
+        return TaintAnalysisService._finding_result(
+            {
+                "function_name": function_name,
+                "containing_function": containing_function or function_name,
+                "sink_function": sink,
+            }
+        )
 
     @staticmethod
     async def analyze_many(binary_id: int, findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -520,33 +549,21 @@ class TaintAnalysisService:
 
             cached = sink_cache[sink]
             if isinstance(cached, str):
-                results.append(
-                    {
-                        **base,
-                        "status": "error",
-                        "user_impacted": False,
-                        "total_tainted_callers": 0,
-                        "entry_points_reaching_sink": [],
-                        "input_receivers_reaching_sink": [],
-                        "tainted_callers": [],
-                        "paths": [],
-                        "error": cached,
-                    }
-                )
+                results.append(TaintAnalysisService._finding_result(base, status="error", error=cached))
                 continue
 
             results.append(
-                {
-                    **base,
-                    "status": "success",
-                    "user_impacted": bool(cached["entry_points_reaching_sink"] or cached["input_receivers_reaching_sink"]),
-                    "total_tainted_callers": cached["total_tainted_callers"],
-                    "entry_points_reaching_sink": cached["entry_points_reaching_sink"],
-                    "input_receivers_reaching_sink": cached["input_receivers_reaching_sink"],
-                    "tainted_callers": cached["tainted_callers"],
-                    "paths": cached["paths"],
-                    "error": "",
-                }
+                TaintAnalysisService._finding_result(
+                    base,
+                    user_impacted=bool(
+                        cached["entry_points_reaching_sink"] or cached["input_receivers_reaching_sink"]
+                    ),
+                    total_tainted_callers=cached["total_tainted_callers"],
+                    entry_points_reaching_sink=cached["entry_points_reaching_sink"],
+                    input_receivers_reaching_sink=cached["input_receivers_reaching_sink"],
+                    tainted_callers=cached["tainted_callers"],
+                    paths=cached["paths"],
+                )
             )
 
         impacted = sum(1 for r in results if r["user_impacted"])

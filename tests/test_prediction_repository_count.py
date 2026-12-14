@@ -200,3 +200,44 @@ class TestGetPredictionsMetadataPagination:
 
         assert [r["task_name"] for r in rows] == ["task_own_1", "task_own_2"]
         assert all(r["user_id"] == 1 for r in rows)
+
+
+class TestAvgConfidencePersistence:
+    """Persistence and retrieval of the denormalized avg_confidence column."""
+
+    async def test_save_persists_avg_confidence(self, fresh_predictions_table: Any) -> None:
+        """avg_confidence supplied to save() must round-trip through metadata."""
+        await PredictionRepository.save(
+            "task_conf", "model_a", [{"functionName": "f1"}], user_id=1, avg_confidence=87.5
+        )
+
+        rows = await PredictionRepository.get_predictions_metadata_for_user(1)
+
+        assert len(rows) == 1
+        assert rows[0]["task_name"] == "task_conf"
+        assert rows[0]["avg_confidence"] == 87.5
+
+    async def test_save_without_avg_confidence_defaults_to_none(
+        self, fresh_predictions_table: Any
+    ) -> None:
+        """Legacy-style saves (no confidence) must surface as None, not 0."""
+        await _insert_prediction("task_legacy", "model_a", user_id=1)
+
+        rows = await PredictionRepository.get_predictions_metadata_for_user(1)
+
+        assert len(rows) == 1
+        assert rows[0]["avg_confidence"] is None
+
+    async def test_upsert_updates_avg_confidence(self, fresh_predictions_table: Any) -> None:
+        """Re-saving the same (task, model, owner) must update the confidence."""
+        await PredictionRepository.save(
+            "task_up", "model_a", [{"functionName": "f1"}], user_id=1, avg_confidence=50.0
+        )
+        await PredictionRepository.save(
+            "task_up", "model_a", [{"functionName": "f1"}], user_id=1, avg_confidence=99.25
+        )
+
+        rows = await PredictionRepository.get_predictions_metadata_for_user(1)
+
+        assert len(rows) == 1
+        assert rows[0]["avg_confidence"] == 99.25

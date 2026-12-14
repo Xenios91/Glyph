@@ -530,10 +530,13 @@ _ALL_ENTRIES: Final[list[BehavioralSignatureEntry]] = (
 
 # Case-insensitive lookup by behavior name and by stable signature id:
 # "debugger presence check" -> entry, "BEHAV-001" -> same entry.
-SIGNATURE_LOOKUP: Final[dict[str, BehavioralSignatureEntry]] = {}
-for _entry in _ALL_ENTRIES:
-    SIGNATURE_LOOKUP.setdefault(_entry.name.lower(), _entry)
-    SIGNATURE_LOOKUP.setdefault(_entry.signature_id.lower(), _entry)
+# Names and signature ids are unique across the catalog, so a plain
+# comprehension yields the same mapping as the previous setdefault loop.
+SIGNATURE_LOOKUP: Final[dict[str, BehavioralSignatureEntry]] = {
+    key: entry
+    for entry in _ALL_ENTRIES
+    for key in (entry.name.lower(), entry.signature_id.lower())
+}
 
 # Category -> list of entries
 CATEGORY_INDEX: Final[dict[str, list[BehavioralSignatureEntry]]] = build_category_index(_ALL_ENTRIES)

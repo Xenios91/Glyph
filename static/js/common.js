@@ -1,6 +1,11 @@
 /**
  * Glyph - Common JavaScript Utilities
- * Contains shared JavaScript functions used across multiple templates
+ * Contains shared JavaScript functions used across multiple templates.
+ *
+ * Namespace: All utilities are exposed under `window.Glyph.common`
+ * (see the namespace block at the end of this file). The top-level
+ * function/class declarations below remain as backward-compatible
+ * bare-identifier aliases for existing callers and the e2e suite.
  */
 'use strict';
 
@@ -1135,3 +1140,32 @@ function showConfirm(options) {
         confirmButton.focus();
     });
 }
+
+/* ── Namespace ─────────────────────────────────────────────────
+ * Expose the common utilities under window.Glyph.common. The
+ * bare-identifier globals above remain as backward-compatible
+ * aliases for existing callers and the e2e suite.
+ */
+window.Glyph = window.Glyph || {};
+window.Glyph.common = {
+    encodeParams,
+    getBaseUrl,
+    getAccessToken,
+    AuthError,
+    ApiError,
+    authenticatedFetch,
+    checkAuthStatus,
+    onDomReady,
+    addInteractiveListeners,
+    initTableHoverEffects,
+    showError,
+    hideError,
+    escapeHtml,
+    setupFieldValidation,
+    initTableDelegation,
+    SelectionManager,
+    deleteResource,
+    extractLabelValue,
+    Pagination,
+    showConfirm,
+};

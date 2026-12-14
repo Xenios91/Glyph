@@ -17,7 +17,11 @@ from app.database.model_repository import ModelRepository
 from app.database.models import User
 from app.database.prediction_repository import PredictionRepository
 from app.services.prediction_service import PredictionService
-from app.utils.common import build_prediction_details_response, format_code
+from app.utils.common import (
+    MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER,
+    build_prediction_details_response,
+    format_code,
+)
 from app.utils.logging_utils import catch_http_exception
 from app.utils.responses import SuccessResponse, create_error_response, create_success_response
 
@@ -208,7 +212,6 @@ async def get_prediction_details(
         pred_owner_id = await PredictionRepository.get_owner(task_name, model_name, current_user.id)
         assert_owned(types.SimpleNamespace(user_id=pred_owner_id), current_user, "prediction")
 
-        model_info = await FunctionRepository.get(model_name, function_name)
         prediction_data, prediction_tokens = await PredictionService.get_prediction_function_details(
             task_name,
             model_name,
@@ -225,12 +228,19 @@ async def get_prediction_details(
                 ).model_dump(),
             )
 
-        # Model function lookup is optional - the binary may not have been used
-        # during model training, so the function may not exist in the functions DB.
+        # The functions DB is keyed by the *training* binary's function names,
+        # while the URL carries the *predicted* binary's function name. The
+        # prediction row stores the model's predicted label (a training-binary
+        # function name) under "prediction" — use it to locate the original
+        # function so both binaries can be shown side by side. Fall back to
+        # the URL name when the label is absent (e.g. legacy/seeded data).
+        original_name = prediction_data.get("prediction") or function_name
+        model_info = await FunctionRepository.get(model_name, original_name) if original_name else None
+
         if model_info is not None:
             model_tokens = format_code(model_info.tokens)
         else:
-            model_tokens = "Model function not found (binary was not used during training)"
+            model_tokens = MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER
 
     except HTTPException:
         raise

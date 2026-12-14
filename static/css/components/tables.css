@@ -255,7 +255,7 @@ td[id$="-status"] {
 .pagination-ellipsis {
     padding: 0 var(--space-xs);
     color: var(--text-dim);
-    font-family: var(--font-mono);
+    font-family: var(--font-code);
     user-select: none;
 }
 

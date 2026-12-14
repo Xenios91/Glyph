@@ -190,27 +190,42 @@ class PredictionService:
     async def save_prediction_functions(
         prediction_request: "PredictionRequest",
         predictions: list[str],
+        prediction_probabilities: list[Any] | None = None,
     ) -> None:
         """Merge predictions with functions and persist to database.
+
+        When per-class probabilities are provided, each function's model
+        confidence (the maximum class probability, 0-100) is stored on the
+        function dict, and the task's average confidence is denormalized onto
+        the prediction row for lightweight list queries.
 
         Args:
             prediction_request: The prediction request containing functions.
             predictions: List of predicted labels.
+            prediction_probabilities: Optional list of per-class probability
+                rows (each row sums to 100), aligned with *predictions*.
 
         """
         functions: list[dict[str, Any]] = prediction_request.get_functions() or []
         task_name = prediction_request.task_name
 
         if functions and len(functions) == len(predictions):
+            confidences: list[float] = []
             for ctr, function in enumerate(functions):
                 updated_function = function.copy()
                 updated_function["prediction"] = predictions[ctr]
+                confidence = _function_confidence(prediction_probabilities, ctr)
+                if confidence is not None:
+                    updated_function["confidence"] = confidence
+                    confidences.append(confidence)
                 functions[ctr] = updated_function
+            avg_confidence = round(sum(confidences) / len(confidences), 2) if confidences else None
             await PredictionRepository.save(
                 task_name,
                 prediction_request.model_name,
                 functions,
                 user_id=prediction_request.user_id,
+                avg_confidence=avg_confidence,
             )
         elif functions:
             logger.warning(
@@ -219,3 +234,25 @@ class PredictionService:
                 len(predictions),
                 task_name,
             )
+
+
+def _function_confidence(prediction_probabilities: list[Any] | None, index: int) -> float | None:
+    """Return the model confidence for one prediction, or None if unavailable.
+
+    Confidence is the maximum class probability for the row (already scaled to
+    a 0-100 percentage by the pipeline). Returns None when probabilities were
+    not captured or the row is missing/malformed, so the UI can fall back to
+    "—".
+
+    Args:
+        prediction_probabilities: List of per-class probability rows, or None.
+        index: Position of the function within the prediction list.
+
+    """
+    if not prediction_probabilities or index >= len(prediction_probabilities):
+        return None
+    row = prediction_probabilities[index]
+    try:
+        return float(max(row))
+    except (TypeError, ValueError):
+        return None

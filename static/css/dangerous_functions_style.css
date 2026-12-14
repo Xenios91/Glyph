@@ -161,7 +161,7 @@
     transition: all 0.15s ease;
 }
 
-/* Checked when taint analysis proved user input can reach the sink. */
+/* Shown when taint analysis proved user input can reach the sink. */
 .taint-status-impacted {
     background: rgba(212, 200, 122, 0.12);
     color: var(--yellow);
@@ -205,30 +205,20 @@
     cursor: default;
 }
 
-/* Checkbox + status label pair shown for successful taint analyses.
-   Clicking the checkbox opens the taint modal (state is read-only). */
-.taint-checkbox-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
+/* Clickable status badge shown for successful taint analyses.
+   Clicking the badge opens the taint modal (state is read-only). */
+.taint-status-impacted,
+.taint-status-safe {
     cursor: pointer;
 }
 
-.taint-checkbox {
-    width: 0.85rem;
-    height: 0.85rem;
-    margin: 0;
-    accent-color: var(--yellow);
-    cursor: pointer;
-}
-
-.taint-checkbox-label:hover .taint-status-impacted {
+.taint-status-impacted:hover {
     background: rgba(212, 200, 122, 0.22);
     border-color: var(--yellow);
     box-shadow: 0 0 8px rgba(212, 200, 122, 0.3);
 }
 
-.taint-checkbox-label:hover .taint-status-safe {
+.taint-status-safe:hover {
     background: rgba(110, 201, 122, 0.22);
     border-color: var(--green);
     box-shadow: 0 0 8px rgba(110, 201, 122, 0.3);
