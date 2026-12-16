@@ -2,7 +2,7 @@
 
 import os
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from app.auth.schemas import ChangePassword, UserRegister
@@ -490,3 +490,95 @@ class TestUseHttpsSetting:
         """trusted_proxies should be configurable."""
         settings = GlyphSettings(trusted_proxies=["10.0.0.1", "192.168.1.1"])
         assert "10.0.0.1" in settings.trusted_proxies
+
+
+class TestDocsDisabledInProduction:
+    """API docs routes must be disabled in production (finding 8).
+
+    Swagger UI requires the relaxed ``CSP_HEADER_DOCS`` (inline scripts +
+    jsdelivr), so the docs routes must not exist at all in production.
+    """
+
+    def _make_app(self) -> Any:
+        """Build a fresh app with settings stubbed (avoids config.yml validation)."""
+        from main import create_app
+
+        mock_settings = MagicMock()
+        mock_settings.max_file_size_mb = 100
+        mock_settings.use_https = False
+        mock_settings.logging.request_tracing.enabled = False
+        # Patch both references: main.py calls get_settings inside create_app,
+        # while app.utils.logging_config binds it at import time (module-level
+        # setup_logging_from_config runs when main is first imported).
+        with (
+            patch("app.config.settings.get_settings", return_value=mock_settings),
+            patch("app.utils.logging_config.get_settings", return_value=mock_settings),
+        ):
+            return create_app()
+
+    def test_docs_disabled_in_production(self, monkeypatch: Any) -> None:
+        """With GLYPH_ENV=production, /docs, /redoc, /openapi.json must 404."""
+        monkeypatch.setenv("GLYPH_ENV", "production")
+        app = self._make_app()
+        client = TestClient(app)
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            response = client.get(path)
+            assert response.status_code == 404, f"{path} should be disabled in production"
+
+    def test_docs_enabled_in_development(self, monkeypatch: Any) -> None:
+        """In development, /docs must remain available with the docs CSP."""
+        monkeypatch.delenv("GLYPH_ENV", raising=False)
+        monkeypatch.delenv("ENV", raising=False)
+        app = self._make_app()
+        client = TestClient(app)
+        response = client.get("/docs")
+        assert response.status_code == 200
+        assert "cdn.jsdelivr.net" in response.text
+
+
+class TestReadinessEndpoint:
+    """The unauthenticated /ready endpoint must not leak internal error details."""
+
+    def test_ready_reports_ok_when_database_reachable(self) -> None:
+        """/ready must report ok when the database check succeeds."""
+        from contextlib import asynccontextmanager
+
+        from main import app
+
+        @asynccontextmanager
+        async def _fake_session() -> Any:
+            yield AsyncMock()
+
+        async def _fake_get_session() -> Any:
+            return _fake_session()
+
+        with patch(
+            "app.database.session_handler.get_async_session",
+            new=_fake_get_session,
+        ):
+            client = TestClient(app)
+            response = client.get("/ready")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "ok"
+        assert body["components"]["database"] == "ok"
+
+    def test_ready_db_error_returns_fixed_string_without_details(self) -> None:
+        """A failing database check must return a fixed 'error' string.
+
+        The detailed exception (file paths, driver internals, hostnames) must
+        stay in the logs and never appear in the response body.
+        """
+        from main import app
+
+        secret_detail = "unable to open database file: /secret/path/leak.db (host=internal-db-01)"
+        with patch("app.database.session_handler.get_async_session", side_effect=RuntimeError(secret_detail)):
+            client = TestClient(app)
+            response = client.get("/ready")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "degraded"
+        assert body["components"]["database"] == "error"
+        assert secret_detail not in response.text
+        assert "leak.db" not in response.text
+        assert "internal-db-01" not in response.text

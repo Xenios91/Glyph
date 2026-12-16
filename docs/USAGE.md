@@ -897,7 +897,7 @@ Glyph applies rate limiting to authentication endpoints and LLM analysis to prev
 
 If you receive a `429 Too Many Requests` response, wait before retrying.
 
-> **Note:** The rate limiter is in-memory and **per worker process**. When running with multiple uvicorn workers (e.g. `--workers 4`, as in the Docker image), the effective limit per client is approximately the configured limit × number of workers.
+> **Note:** The rate limiter and login lockout tracker are in-memory and **per worker process**. The Docker image intentionally runs a single uvicorn worker so the limits above are enforced globally. If you run multiple workers yourself, the effective limit per client becomes approximately the configured limit × number of workers, and lockout state resets on worker restarts — put external rate limiting (e.g. at a reverse proxy) in front of the app in that case.
 
 ### Security Headers
 

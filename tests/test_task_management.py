@@ -100,6 +100,33 @@ def test_get_all_status(task_manager: TaskManager) -> None:
     assert all_status["1234"] == "starting"
 
 
+def test_get_status_for_user_returns_only_own_tasks(task_manager: TaskManager) -> None:
+    """Test that get_status_for_user returns only tasks owned by the user."""
+    task_manager.register_task("1234", "starting", owner_id=1)
+    task_manager.register_task("5678", "running", owner_id=2)
+
+    status = task_manager.get_status_for_user(1)
+
+    assert status == {"1234": "starting"}
+
+
+def test_get_status_for_user_excludes_ownerless_tasks(task_manager: TaskManager) -> None:
+    """Tasks without a registered owner are hidden (deny-by-default)."""
+    task_manager.register_task("1234", "starting")  # no owner
+    task_manager.register_task("5678", "running", owner_id=1)
+
+    status = task_manager.get_status_for_user(1)
+
+    assert status == {"5678": "running"}
+
+
+def test_get_status_for_user_unknown_user_returns_empty(task_manager: TaskManager) -> None:
+    """A user who owns no tasks gets an empty dict."""
+    task_manager.register_task("1234", "starting", owner_id=1)
+
+    assert task_manager.get_status_for_user(999) == {}
+
+
 @pytest.fixture
 def event_watcher() -> EventWatcher:
     """Provide a fresh EventWatcher instance for each test."""

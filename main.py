@@ -8,6 +8,8 @@ Middleware classes (CSPMiddleware, RequestSizeMiddleware, CachedStaticFiles)
 are defined in ``app.core.middleware`` and imported here.
 """
 
+import os
+from typing import Any
 from urllib.parse import quote
 
 from app._version import __version__
@@ -54,20 +56,33 @@ def create_app() -> FastAPI:
         Configured FastAPI application instance.
 
     """
+    from app.config.settings import get_settings
+
+    settings = get_settings()
+
+    # In production, disable the auto-generated API docs routes. Swagger UI
+    # requires a relaxed CSP (inline scripts + jsdelivr, see
+    # CSPMiddleware.CSP_HEADER_DOCS), so the docs must not be exposed
+    # publicly (SECURITY_AUDIT.md finding 8).
+    env = os.environ.get("GLYPH_ENV", os.environ.get("ENV", "development"))
+    if env == "production":
+        docs_kwargs: dict[str, Any] = {"docs_url": None, "redoc_url": None, "openapi_url": None}
+        logger.info("API docs disabled in production (docs_url/redoc_url/openapi_url=None)")
+    else:
+        docs_kwargs = {}
+        logger.info("API docs enabled at /docs, /redoc, /openapi.json")
+
     app = FastAPI(
         title="Glyph API",
         description="Binary analysis powered by machine learning",
         version=__version__,
         lifespan=lifespan,
         strict_content_type=True,
+        **docs_kwargs,
     )
 
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     logger.info("Middleware registered: GZipMiddleware")
-
-    from app.config.settings import get_settings
-
-    settings = get_settings()
 
     # Request size limit middleware
     max_body_size = settings.max_file_size_mb * 1024 * 1024
@@ -149,8 +164,11 @@ def create_app() -> FastAPI:
                 await session.execute(text("SELECT 1"))
             component_status["database"] = "ok"
         except Exception as e:
+            # Keep the detailed exception in the log only; the /ready response
+            # must not leak driver/file-path/hostname details to unauthenticated
+            # callers (SECURITY_AUDIT.md finding 7).
             logger.warning("Database readiness check failed: {}", e)
-            component_status["database"] = f"error: {e}"
+            component_status["database"] = "error"
 
         overall = "ok" if all(v == "ok" for v in component_status.values()) else "degraded"
         return JSONResponse(

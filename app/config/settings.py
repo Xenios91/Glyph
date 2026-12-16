@@ -87,7 +87,7 @@ class GlyphSettings(BaseSettings):
         ),
     )
     access_token_expire_minutes: int = Field(default=15)
-    refresh_token_expire_days: int = Field(default=7)
+    refresh_token_expire_days: int = Field(default=2)
 
     use_https: bool = Field(default=False, description="Whether the application is deployed behind HTTPS/TLS")
     trusted_proxies: list[str] = Field(
@@ -204,6 +204,23 @@ def _validate_production_settings(settings: GlyphSettings) -> None:
                 "Set GLYPH_SECRET_CIPHER_KEY environment variable or "
                 "secret_cipher_key in config.yml for production use. "
                 "Stored LLM API keys will be re-encrypted if the key changes.",
+            )
+
+    if not settings.auth_enabled:
+        if is_production:
+            logger.critical(
+                "auth_enabled is False in production! "
+                "Every request would be treated as the anonymous user, "
+                "disabling authentication and authorization. Refusing to start.",
+            )
+            raise RuntimeError(
+                "auth_enabled must be True in production. "
+                "Set GLYPH_AUTH_ENABLED=true or auth_enabled in config.yml.",
+            )
+        else:
+            logger.warning(
+                "auth_enabled is False — all requests are treated as the anonymous user. "
+                "Enable auth_enabled in production.",
             )
 
 

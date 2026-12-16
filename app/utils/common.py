@@ -81,6 +81,56 @@ def functions_to_dicts(functions: list[Any]) -> list[dict[str, Any]]:
     return result
 
 
+def _strip_comments(code: str) -> str:
+    """Remove C-style comments while preserving string and char literals.
+
+    A single left-to-right pass tracks the scanner state (normal code, line
+    comment, block comment, double-quoted string, single-quoted char literal,
+    including backslash escapes) so that ``//`` and ``/* */`` sequences inside
+    string literals are kept verbatim. Removed comments are replaced with a
+    single space to keep adjacent tokens separated.
+
+    Args:
+        code: Source code that may contain comments and string literals.
+
+    Returns:
+        The code with all comments removed.
+
+    """
+    out: list[str] = []
+    i = 0
+    n = len(code)
+    while i < n:
+        ch = code[i]
+        if ch == '"' or ch == "'":
+            quote = ch
+            start = i
+            i += 1
+            while i < n and code[i] != quote:
+                if code[i] == "\\":
+                    i += 1
+                i += 1
+            i += 1
+            out.append(code[start:i])
+        elif ch == "/" and i + 1 < n and code[i + 1] == "/":
+            while i < n and code[i] != "\n":
+                i += 1
+            out.append(" ")
+        elif ch == "/" and i + 1 < n and code[i + 1] == "*":
+            i += 2
+            while i < n and code[i] != "*":
+                i += 1
+            if i + 1 < n and code[i + 1] == "/":
+                i += 2
+            else:
+                i = n
+            out.append(" ")
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def format_code(code: str) -> str:
     """Format Ghidra C code: removes comments and enforces proper indentation.
 
@@ -95,23 +145,28 @@ def format_code(code: str) -> str:
 
     """
 
-    # Non-greedy pattern for C-style block comment removal.
-    # Uses re.DOTALL so that '.' matches newlines, allowing multi-line comments
-    # to be removed in a single pass. The non-greedy '*?' prevents excessive
-    # backtracking on malformed input.
-    code = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
-    # Non-backtracking pattern for single-line comments.
-    # Matches // ... up to end of line (excluding newline).
-    code = re.sub(r"//[^\r\n]*", "", code)
+    # Remove comments with a string-literal-aware scanner so that "//" and
+    # "/* */" sequences inside string literals are preserved verbatim.
+    code = _strip_comments(code)
 
-    # Find the first '{' that is outside of string literals.
-    # Comments were already removed above, so only strings need handling.
+    # Find the first '{' that is outside of string/char literals.
+    # Comments were already removed above, so only literals need handling.
+    # ``open_quote`` records the quote that opened the current literal (" or ')
+    # so that an escaped or mismatched quote cannot desynchronize the scan.
     opening_brace_pos = -1
-    in_string = False
+    open_quote: str | None = None
+    escaped = False
     for idx, ch in enumerate(code):
-        if ch == '"':
-            in_string = not in_string
-        elif ch == "{" and not in_string:
+        if open_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == open_quote:
+                open_quote = None
+        elif ch == '"' or ch == "'":
+            open_quote = ch
+        elif ch == "{":
             opening_brace_pos = idx
             break
 
@@ -121,22 +176,31 @@ def format_code(code: str) -> str:
     function_signature = " ".join(code[:opening_brace_pos].strip().split())
 
     # Find the matching closing brace by tracking brace depth from the body.
+    # Braces inside string/char literals are ignored (``open_quote`` tracks the
+    # literal's opening quote, ``escaped`` handles backslash escapes).
     body_start = opening_brace_pos + 1
     depth = 1
-    in_string = False
+    open_quote: str | None = None
+    escaped = False
     end_pos = -1
     for idx in range(body_start, len(code)):
         ch = code[idx]
-        if ch == '"':
-            in_string = not in_string
-        elif not in_string:
-            if ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    end_pos = idx
-                    break
+        if open_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == open_quote:
+                open_quote = None
+        elif ch == '"' or ch == "'":
+            open_quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end_pos = idx
+                break
 
     # No matching closing brace — fall back to original behavior.
     function_body = code[body_start:] if end_pos == -1 else code[body_start:end_pos]
@@ -155,9 +219,24 @@ def format_code(code: str) -> str:
             tokens.append(char)
             current_token = ""
         elif char == '"':
+            if current_token.strip():
+                tokens.append(current_token.strip())
             start = i
             i += 1
             while i < len(function_body) and function_body[i] != '"':
+                if function_body[i] == "\\":
+                    i += 1
+                i += 1
+            tokens.append(function_body[start : i + 1])
+            current_token = ""
+            i += 1
+            continue
+        elif char == "'":
+            if current_token.strip():
+                tokens.append(current_token.strip())
+            start = i
+            i += 1
+            while i < len(function_body) and function_body[i] != "'":
                 if function_body[i] == "\\":
                     i += 1
                 i += 1
@@ -203,8 +282,13 @@ def format_code(code: str) -> str:
     if current_line.strip() and current_line.strip() != "}":
         final_output.append(current_line.rstrip())
 
-    open_braces = sum(line.count("{") for line in final_output)
-    close_braces = sum(line.count("}") for line in final_output)
+    # Count braces from the token stream rather than the rendered lines so
+    # that "{" / "}" characters inside string literals do not fool the
+    # balancing pass (string literals are single tokens here). The leading
+    # "1" accounts for the function's own opening brace, which is emitted in
+    # final_output but is not part of the body tokens.
+    open_braces = 1 + tokens.count("{")
+    close_braces = tokens.count("}")
     while close_braces < open_braces:
         final_output.append("}")
         close_braces += 1

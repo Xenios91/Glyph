@@ -121,7 +121,7 @@ class TestWebEndpoints:
     def test_get_models_json_response(self, mock_task_manager: Any, mock_ml_repo: Any, web_client: TestClient) -> None:
         """Test get models endpoint returns JSON for API clients."""
         mock_ml_repo.get_models_list_for_user = AsyncMock(return_value=["model1", "model2"])
-        mock_task_manager.get_all_status.return_value = {}
+        mock_task_manager.get_status_for_user.return_value = {}
 
         response = web_client.get(
             "/getModels",
@@ -138,7 +138,7 @@ class TestWebEndpoints:
     def test_get_models_html_response(self, mock_task_manager: Any, mock_ml_repo: Any, web_client: TestClient) -> None:
         """Test get models endpoint returns HTML for browsers."""
         mock_ml_repo.get_models_list_for_user = AsyncMock(return_value=["model1", "model2"])
-        mock_task_manager.get_all_status.return_value = {}
+        mock_task_manager.get_status_for_user.return_value = {}
 
         response = web_client.get(
             "/getModels",
@@ -619,12 +619,16 @@ class TestWebEndpoints:
             assert response.status_code == 307
 
     # Tests for login POST handler (lines 283-331)
+    @patch("app.web.endpoints.web.RefreshTokenRepository")
     @patch("app.web.endpoints.web.get_settings")
     def test_login_submit_success(
         self,
         mock_get_settings: Any,
+        mock_refresh_repo_cls: Any,
     ) -> None:
         """Test successful login with form data."""
+        mock_refresh_repo_cls.return_value.set_current = AsyncMock()
+
         from app.auth.dependencies import get_db, get_jwt_handler, get_optional_user
         from app.web.endpoints.web import router as web_router
         from fastapi import FastAPI
@@ -648,7 +652,7 @@ class TestWebEndpoints:
         mock_user = Mock()
         mock_user.id = 1
         mock_user.is_active = True
-        with patch("app.web.endpoints.web.UserRepository") as mock_user_repo_cls:
+        with patch("app.auth.credential_verification.UserRepository") as mock_user_repo_cls:
             mock_user_repo = Mock()
             mock_user_repo.verify_credentials = AsyncMock(return_value=mock_user)
             mock_user_repo_cls.return_value = mock_user_repo
@@ -671,12 +675,16 @@ class TestWebEndpoints:
                 )
                 assert response.status_code == 303
 
+    @patch("app.web.endpoints.web.RefreshTokenRepository")
     @patch("app.web.endpoints.web.get_settings")
     def test_login_submit_json_body(
         self,
         mock_get_settings: Any,
+        mock_refresh_repo_cls: Any,
     ) -> None:
         """Test successful login with JSON body."""
+        mock_refresh_repo_cls.return_value.set_current = AsyncMock()
+
         from app.auth.dependencies import get_db, get_jwt_handler, get_optional_user
         from app.web.endpoints.web import router as web_router
         from fastapi import FastAPI
@@ -700,7 +708,7 @@ class TestWebEndpoints:
         mock_user = Mock()
         mock_user.id = 1
         mock_user.is_active = True
-        with patch("app.web.endpoints.web.UserRepository") as mock_user_repo_cls:
+        with patch("app.auth.credential_verification.UserRepository") as mock_user_repo_cls:
             mock_user_repo = Mock()
             mock_user_repo.verify_credentials = AsyncMock(return_value=mock_user)
             mock_user_repo_cls.return_value = mock_user_repo
@@ -736,7 +744,7 @@ class TestWebEndpoints:
         async def mock_db_gen():
             yield mock_db
 
-        with patch("app.web.endpoints.web.UserRepository") as mock_user_repo_cls:
+        with patch("app.auth.credential_verification.UserRepository") as mock_user_repo_cls:
             mock_user_repo = Mock()
             mock_user_repo.verify_credentials = AsyncMock(return_value=None)
             mock_user_repo_cls.return_value = mock_user_repo
@@ -775,7 +783,7 @@ class TestWebEndpoints:
         mock_user = Mock()
         mock_user.id = 1
         mock_user.is_active = False
-        with patch("app.web.endpoints.web.UserRepository") as mock_user_repo_cls:
+        with patch("app.auth.credential_verification.UserRepository") as mock_user_repo_cls:
             mock_user_repo = Mock()
             mock_user_repo.verify_credentials = AsyncMock(return_value=mock_user)
             mock_user_repo_cls.return_value = mock_user_repo

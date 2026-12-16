@@ -145,19 +145,29 @@ class BinaryUploadService:
             ValidationError: If file exceeds maximum size.
             OSError: If write fails.
 
+        On any failure the partially written file is removed before the
+        exception propagates, so no garbage is left in the upload folder.
+
         """
         chunk_size = 1024 * 1024  # 1MB chunks
         file_size = 0
 
-        with open(file_path, "wb") as f:
-            while True:
-                chunk = await file_stream.read(chunk_size)
-                if not chunk:
-                    break
-                f.write(chunk)
-                file_size += len(chunk)
-                if file_size > max_size:
-                    raise ValidationError(f"File size ({file_size / (1024 * 1024):.2f}MB) exceeds maximum allowed")
+        try:
+            with open(file_path, "wb") as f:
+                while True:
+                    chunk = await file_stream.read(chunk_size)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    file_size += len(chunk)
+                    if file_size > max_size:
+                        raise ValidationError(f"File size ({file_size / (1024 * 1024):.2f}MB) exceeds maximum allowed")
+        except Exception:
+            # Remove the partially written file so a failed upload does not
+            # leak garbage into the upload folder (mirrors the cleanup done in
+            # the MIME-rejection branch of upload_binary).
+            await BinaryUploadService.cleanup_file(file_path)
+            raise
         return file_size
 
     @staticmethod
@@ -221,10 +231,13 @@ class BinaryUploadService:
 
         mime_type = magic.from_buffer(header, mime=True)
 
-        # Override MIME type for .bin files
-        if filename.lower().endswith(".bin"):
-            mime_type = "application/x-sharedlib"
-
+        # NOTE: The MIME type is validated as detected from the file content.
+        # A previous version overrode the detected type to
+        # "application/x-sharedlib" for any client-supplied filename ending in
+        # ".bin", which let arbitrary non-binary content (scripts, archives,
+        # text) bypass the ALLOWED_MIME_TYPES check below
+        # (SECURITY_AUDIT.md finding 10). Raw binary blobs are still accepted
+        # because "application/octet-stream" is in the whitelist.
         if mime_type not in ALLOWED_MIME_TYPES:
             await self.cleanup_file(file_path)
             raise ValidationError(f"File type '{mime_type}' not allowed. Expected binary/ELF format")

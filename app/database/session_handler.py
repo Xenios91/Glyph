@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -23,6 +24,7 @@ from app.database.models import (
     LLMUserConfig,
     Model,
     Prediction,
+    RefreshToken,
     ScanReport,
     SimilarityComputation,
     SimilarityPair,
@@ -75,7 +77,7 @@ DB_TABLE_MAP: dict[str, list[Any]] = {
     "models": [Model.__table__],
     "predictions": [Prediction.__table__],
     "functions": [Function.__table__],
-    "auth": [User.__table__, APIKey.__table__, LLMUserConfig.__table__],
+    "auth": [User.__table__, APIKey.__table__, LLMUserConfig.__table__, RefreshToken.__table__],
     "binaries": [Binary.__table__, BinaryFunction.__table__],
     "intelligence": [
         SimilarityComputation.__table__,
@@ -111,6 +113,36 @@ def _create_engine(url: str) -> AsyncEngine:
     return engine
 
 
+# Strict pattern for SQL identifiers interpolated into migration DDL.
+_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _validate_identifier(name: str) -> str:
+    """Validate a SQL identifier before interpolating it into migration DDL.
+
+    The startup migrations build DDL/PRAGMA statements with f-strings because
+    SQL parameters cannot stand in for identifiers. All interpolated values
+    originate from internal constants or DB-returned PRAGMA rows, but this
+    fail-closed guard ensures that any future change letting a
+    user-controlled string reach a table/column/index name raises
+    ``ValueError`` instead of becoming SQL injection
+    (SECURITY_AUDIT.md finding 12).
+
+    Args:
+        name: The identifier to validate.
+
+    Returns:
+        The validated identifier, unchanged.
+
+    Raises:
+        ValueError: If *name* is not a bare SQL identifier.
+
+    """
+    if not _IDENTIFIER_RE.fullmatch(name):
+        raise ValueError(f"Invalid SQL identifier: {name!r}")
+    return name
+
+
 # Tables that gained a ``user_id`` owner column (multi-tenancy).
 # (table_name, column_name, sql_type) triples for the idempotent startup
 # migration.
@@ -139,6 +171,8 @@ async def _ensure_columns(engine: AsyncEngine, columns: tuple[tuple[str, str, st
         if conn.dialect.name != "sqlite":
             return
         for table_name, column_name, column_type in columns:
+            table_name = _validate_identifier(table_name)
+            column_name = _validate_identifier(column_name)
             rows = (await conn.execute(text(f"PRAGMA table_info({table_name})"))).fetchall()
             if not rows:
                 # Table does not exist yet; create_all will build it with the column.
@@ -250,12 +284,14 @@ def _unique_columns_for(conn: Any, table: str, candidates: tuple[tuple[str, ...]
         candidates: Column tuples identifying the expected unique index.
 
     """
+    table = _validate_identifier(table)
     rows = conn.execute(text(f"PRAGMA index_list({table})")).fetchall()
     for row in rows:
         # row: (seq, name, unique, origin, partial)
         name, unique = row[1], row[2]
         if not unique:
             continue
+        name = _validate_identifier(name)
         cols = tuple(r[2] for r in conn.execute(text(f"PRAGMA index_info({name})")).fetchall())
         if cols in candidates:
             return cols
@@ -328,9 +364,10 @@ async def _rebuild_with_per_user_constraint(
         secondary_indexes: Optional ``CREATE INDEX`` statements to re-run.
 
     """
+    table = _validate_identifier(table)
     await conn.execute(text(f"ALTER TABLE {table} RENAME TO {table}_old"))
     await conn.execute(text(new_ddl))
-    col_list = ", ".join(columns)
+    col_list = ", ".join(_validate_identifier(col) for col in columns)
     await conn.execute(text(f"INSERT INTO {table} ({col_list}) SELECT {col_list} FROM {table}_old"))
     await conn.execute(text(f"DROP TABLE {table}_old"))
     for index_sql in secondary_indexes:

@@ -6,6 +6,7 @@ user authentication.
 """
 
 import types
+import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app._version as _version
 from app.api.types import ACCEPT_TYPE
+from app.auth.credential_verification import LoginBlockedError, verify_login
 from app.auth.dependencies import (
     assert_owned,
     can_access,
@@ -32,7 +34,7 @@ from app.database.llm_user_config_repository import resolve_user_llm_config
 from app.database.model_repository import ModelRepository
 from app.database.models import User
 from app.database.prediction_repository import PredictionRepository
-from app.database.repository import UserRepository
+from app.database.repository import RefreshTokenRepository, UserRepository
 from app.processing.task_management import TaskManager
 from app.services.prediction_service import PredictionService
 from app.templates import templates
@@ -101,7 +103,11 @@ async def get_list_models(
     if ACCEPT_TYPE not in accept:
         return {"models": models}
 
-    models_status: dict[str, str] = TaskManager.get_all_status()
+    # Owner-scoped: only this user's active tasks are exposed. The previous
+    # call to TaskManager.get_all_status() leaked every other user's active
+    # task UUIDs and statuses to any authenticated user
+    # (SECURITY_AUDIT.md finding 11).
+    models_status: dict[str, str] = TaskManager.get_status_for_user(current_user.id)
     for model in models:
         models_status[model] = "complete"
 
@@ -432,25 +438,36 @@ async def login_submit(
     username = str(body.get("username", ""))
     password = str(body.get("password", ""))
 
-    user_repo = UserRepository(db)
-    user = await user_repo.verify_credentials(username, password)
+    ip_address = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent")
 
-    if not user:
+    try:
+        outcome = await verify_login(
+            db,
+            username,
+            password,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+    except LoginBlockedError as exc:
         return templates.TemplateResponse(
             request,
             "login.html",
-            {"title": "Glyph - Login", "user": None, "login_error": "Incorrect username or password"},
+            {"title": "Glyph - Login", "user": None, "login_error": str(exc)},
         )
 
-    if not user.is_active:
+    user = outcome.user
+    if user is None:
         return templates.TemplateResponse(
             request,
             "login.html",
-            {"title": "Glyph - Login", "user": None, "login_error": "User account is disabled"},
+            {"title": "Glyph - Login", "user": None, "login_error": outcome.error or "Login failed"},
         )
 
     access_token = jwt_handler.create_access_token(str(user.id))
-    refresh_token = jwt_handler.create_refresh_token(str(user.id))
+    refresh_jti = uuid.uuid4().hex
+    refresh_token = jwt_handler.create_refresh_token(str(user.id), extra_claims={"jti": refresh_jti})
+    await RefreshTokenRepository(db).set_current(user.id, refresh_jti)
 
     settings = get_settings()
     response = RedirectResponse(url="/", status_code=303)

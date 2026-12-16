@@ -204,8 +204,9 @@ class RequestSizeMiddleware:
 class CachedStaticFiles(StaticFiles):
     """Static file server with long-term caching headers.
 
-    Extends FastAPI's StaticFiles to add Cache-Control and Immutable headers
-    for optimized browser caching of static assets.
+    Extends FastAPI's StaticFiles to add a Cache-Control header with the
+    RFC 8246 ``immutable`` directive for optimized browser caching of static
+    assets.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -232,6 +233,5 @@ class CachedStaticFiles(StaticFiles):
         """
         response = await super().get_response(path, scope)
         if isinstance(response, FileResponse):
-            response.headers["Cache-Control"] = f"public, max-age={self.cache_control_max_age}"
-            response.headers["Immutable"] = "true"
+            response.headers["Cache-Control"] = f"public, max-age={self.cache_control_max_age}, immutable"
         return response

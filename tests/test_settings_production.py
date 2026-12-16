@@ -95,6 +95,37 @@ class TestProductionCipherKey:
         _validate_production_settings(settings)
 
 
+class TestProductionAuthEnabled:
+    """auth_enabled guard branch."""
+
+    def test_prod_auth_disabled_raises(self, monkeypatch: Any) -> None:
+        """auth_enabled=False must be rejected in production."""
+        monkeypatch.setenv("GLYPH_ENV", "production")
+        settings = _make_settings(auth_enabled=False)
+        with pytest.raises(RuntimeError, match="auth_enabled must be True in production"):
+            _validate_production_settings(settings)
+
+    def test_dev_auth_disabled_warns_not_raises(self, monkeypatch: Any) -> None:
+        """In development auth_enabled=False must only warn, not raise."""
+        monkeypatch.delenv("GLYPH_ENV", raising=False)
+        monkeypatch.delenv("ENV", raising=False)
+        settings = _make_settings(auth_enabled=False)
+        # Must not raise.
+        _validate_production_settings(settings)
+
+    def test_prod_auth_disabled_logs_critical(self, monkeypatch: Any) -> None:
+        """auth_enabled=False in production must emit a CRITICAL log."""
+        monkeypatch.setenv("GLYPH_ENV", "production")
+        records: list[str] = []
+        sink_id = logger.add(lambda message: records.append(str(message)), level="CRITICAL")
+        try:
+            with pytest.raises(RuntimeError, match="auth_enabled must be True in production"):
+                _validate_production_settings(_make_settings(auth_enabled=False))
+        finally:
+            logger.remove(sink_id)
+        assert any("auth_enabled is False in production" in record for record in records)
+
+
 class TestProductionHttps:
     """use_https guard branch."""
 

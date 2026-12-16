@@ -1,6 +1,7 @@
 """JWT handler using joserfc for token generation and verification."""
 
 import base64
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, NoReturn
 
@@ -80,6 +81,10 @@ class JWTHandler:
             if overlap:
                 raise ValueError(f"Cannot override protected claims: {overlap}")
             payload.update(extra_claims)
+
+        # Every refresh token carries a unique ``jti`` so the revocation
+        # store can identify (and invalidate) the specific token.
+        payload.setdefault("jti", uuid.uuid4().hex)
 
         token = jwt.encode({"alg": self.algorithm}, payload, self._key)
         logger.debug("Refresh token created for subject {}", subject)

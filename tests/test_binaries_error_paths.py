@@ -8,7 +8,9 @@ processing modules at module level. Those imports are mocked via patch
 in each test class that needs the full router.
 """
 
+import os
 import sys
+import tempfile
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -163,6 +165,142 @@ class TestValidateBinaryMimeType:
             mock_magic.from_buffer.side_effect = Exception("failed")
             with pytest.raises(ValidationError):
                 BinaryUploadService.validate_mime_type(b"\x00")
+
+
+# ---------------------------------------------------------------------------
+# BinaryUploadService.store_file
+# ---------------------------------------------------------------------------
+
+
+class _FakeStream:
+    """Minimal async file stream for exercising store_file."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.pos = 0
+
+    async def read(self, n: int) -> bytes:
+        chunk = self.data[self.pos : self.pos + n]
+        self.pos += n
+        return chunk
+
+
+class TestStoreFile:
+    """Tests for BinaryUploadService.store_file size handling."""
+
+    async def test_store_file_success(self, tmp_path: Any) -> None:
+        """A file within the size limit is written and its size returned."""
+        from app.services.binary_upload_service import BinaryUploadService
+
+        path = str(tmp_path / "ok.bin")
+        size = await BinaryUploadService.store_file(path, _FakeStream(b"y" * 50), max_size=100)
+        assert size == 50
+        assert os.path.exists(path)
+        assert os.path.getsize(path) == 50
+
+    async def test_store_file_size_overflow_removes_partial_file(self, tmp_path: Any) -> None:
+        """A size-overflow failure must not leave a partial file on disk."""
+        from app.exceptions import ValidationError
+        from app.services.binary_upload_service import BinaryUploadService
+
+        path = str(tmp_path / "too_big.bin")
+        with pytest.raises(ValidationError):
+            await BinaryUploadService.store_file(path, _FakeStream(b"x" * 100), max_size=10)
+        # The partially written file must have been cleaned up.
+        assert not os.path.exists(path)
+
+
+# ---------------------------------------------------------------------------
+# BinaryUploadService.upload_binary — MIME validation (finding 10)
+# ---------------------------------------------------------------------------
+
+
+class TestUploadBinaryMimeTypeValidation:
+    """A client-supplied ``.bin`` filename must not bypass MIME validation.
+
+    A previous version overrode the detected MIME type to
+    ``application/x-sharedlib`` for any filename ending in ``.bin``, letting
+    arbitrary non-binary content land in the upload folder
+    (SECURITY_AUDIT.md finding 10).
+    """
+
+    @pytest.fixture
+    def settings(self, tmp_path: Any) -> Any:
+        settings = MagicMock()
+        settings.max_file_size_mb = 100
+        settings.upload_folder = str(tmp_path / "uploads")
+        return settings
+
+    async def test_bin_filename_with_text_content_rejected(self, settings: Any) -> None:
+        """A text file named ``evil.bin`` must be rejected, not force-accepted."""
+        from app.exceptions import ValidationError
+        from app.services import binary_upload_service
+        from app.services.binary_upload_service import BinaryUploadService
+
+        with (
+            patch("app.services.binary_upload_service.get_settings", return_value=settings),
+            patch("app.services.binary_upload_service.magic") as mock_magic,
+            patch.object(BinaryUploadService, "check_disk_space"),
+            patch.object(binary_upload_service.BinaryRepository, "save_binary", new=AsyncMock(return_value=1)),
+        ):
+            mock_magic.from_buffer.return_value = "text/plain"
+            with pytest.raises(ValidationError, match="not allowed"):
+                await BinaryUploadService().upload_binary(
+                    file_stream=_FakeStream(b"hello world"),
+                    name="evil",
+                    user_id=1,
+                    filename="evil.bin",
+                )
+
+    async def test_bin_filename_with_archive_content_rejected(self, settings: Any) -> None:
+        """A zip archive named ``payload.bin`` must be rejected."""
+        from app.exceptions import ValidationError
+        from app.services import binary_upload_service
+        from app.services.binary_upload_service import BinaryUploadService
+
+        with (
+            patch("app.services.binary_upload_service.get_settings", return_value=settings),
+            patch("app.services.binary_upload_service.magic") as mock_magic,
+            patch.object(BinaryUploadService, "check_disk_space"),
+            patch.object(binary_upload_service.BinaryRepository, "save_binary", new=AsyncMock(return_value=1)),
+        ):
+            mock_magic.from_buffer.return_value = "application/zip"
+            with pytest.raises(ValidationError, match="not allowed"):
+                await BinaryUploadService().upload_binary(
+                    file_stream=_FakeStream(b"PK\x03\x04"),
+                    name="payload",
+                    user_id=1,
+                    filename="payload.bin",
+                )
+
+    async def test_bin_filename_uses_detected_mime_not_override(self, settings: Any) -> None:
+        """A raw binary ``.bin`` upload passes with its *detected* MIME type.
+
+        ``application/octet-stream`` is whitelisted, so legitimate raw dumps
+        still upload — but the stored MIME must be the detected one, not the
+        old hardcoded ``application/x-sharedlib`` override.
+        """
+        from app.services import binary_upload_service
+        from app.services.binary_upload_service import BinaryUploadService
+
+        with (
+            patch("app.services.binary_upload_service.get_settings", return_value=settings),
+            patch("app.services.binary_upload_service.magic") as mock_magic,
+            patch.object(BinaryUploadService, "check_disk_space"),
+            patch.object(binary_upload_service.BinaryRepository, "save_binary", new=AsyncMock(return_value=7)) as mock_save,
+        ):
+            mock_magic.from_buffer.return_value = "application/octet-stream"
+            binary_id, _file_path = await BinaryUploadService().upload_binary(
+                file_stream=_FakeStream(b"\x7fELF" + b"\x00" * 16),
+                name="raw",
+                user_id=1,
+                filename="raw.bin",
+            )
+
+        assert binary_id == 7
+        mock_save.assert_awaited_once()
+        assert mock_save.call_args.kwargs["mime_type"] == "application/octet-stream"
+        assert mock_save.call_args.kwargs["mime_type"] != "application/x-sharedlib"
 
 
 # ---------------------------------------------------------------------------

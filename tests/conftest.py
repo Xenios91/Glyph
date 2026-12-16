@@ -102,6 +102,24 @@ def reset_rate_limiters() -> Any:
     limiter.reset()
 
 
+@pytest.fixture(autouse=True)
+def reset_login_failure_tracker() -> Any:
+    """Reset the shared login failure tracker before and after each test.
+
+    The brute-force lockout state (``app.auth.security_logger._login_failure_tracker``)
+    is a module-level singleton shared across the whole test session. Both the API
+    and web login paths record failures through it, so without per-test isolation a
+    login test could be affected by failures recorded by an earlier test.
+    """
+    from app.auth import security_logger
+
+    security_logger._login_failure_tracker._failures.clear()
+    security_logger._login_failure_tracker._alerted.clear()
+    yield
+    security_logger._login_failure_tracker._failures.clear()
+    security_logger._login_failure_tracker._alerted.clear()
+
+
 def set_dependency_override(client: Any, dependency: Any, override: Any) -> None:
     """Set a dependency override on the test client's app.
 

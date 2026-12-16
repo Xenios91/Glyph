@@ -524,7 +524,7 @@ class TestLoginBlockedUser:
         """Test login returns 429 when user is blocked."""
         with pytest.MonkeyPatch.context() as mp:
             # Mock is_blocked to return True
-            mp.setattr("app.auth.endpoints.is_blocked", lambda *a, **k: True)
+            mp.setattr("app.auth.credential_verification.is_blocked", lambda *a, **k: True)
 
             response = auth_client.post("/auth/token", data={"username": "blocked_user", "password": "any_password"})
 

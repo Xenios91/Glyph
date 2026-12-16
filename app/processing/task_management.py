@@ -318,6 +318,27 @@ class TaskManager:
             return dict(cls._active_tasks)
 
     @classmethod
+    def get_status_for_user(cls, user_id: int) -> dict[str, str]:
+        """Get the status of active jobs owned by a specific user.
+
+        Tasks with no registered owner are excluded (deny-by-default,
+        consistent with :meth:`verify_task_owner`).
+
+        Args:
+            user_id: The user ID to scope the result to.
+
+        Returns:
+            A dictionary mapping the user's task UUIDs to their statuses.
+
+        """
+        with cls._lock:
+            return {
+                job_uuid: status
+                for job_uuid, status in cls._active_tasks.items()
+                if cls._task_owners.get(job_uuid) == user_id
+            }
+
+    @classmethod
     def verify_task_owner(cls, job_uuid: str, user_id: int) -> bool:
         """Verify that the given user owns the specified task.
 

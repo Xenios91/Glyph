@@ -183,8 +183,8 @@ class TestLoginEndpoint:
         form_data.username = "blocked_user"
         form_data.password = "password"
 
-        with mock.patch("app.auth.endpoints.is_blocked", return_value=True):
-            with mock.patch("app.auth.endpoints.log_suspicious_activity"):
+        with mock.patch("app.auth.credential_verification.is_blocked", return_value=True):
+            with mock.patch("app.auth.credential_verification.log_suspicious_activity"):
                 with pytest.raises(HTTPException) as exc_info:
                     await login(
                         request=mock_request,
@@ -209,14 +209,14 @@ class TestLoginEndpoint:
         form_data.username = "testuser"
         form_data.password = "wrong_password"
 
-        with mock.patch("app.auth.endpoints.is_blocked", return_value=False):
-            with mock.patch("app.auth.endpoints.log_login_attempt"):
-                with mock.patch("app.auth.endpoints.UserRepository") as mock_repo_cls:
+        with mock.patch("app.auth.credential_verification.is_blocked", return_value=False):
+            with mock.patch("app.auth.credential_verification.log_login_attempt"):
+                with mock.patch("app.auth.credential_verification.UserRepository") as mock_repo_cls:
                     mock_repo = mock.MagicMock()
                     mock_repo.verify_credentials = mock.AsyncMock(return_value=None)
                     mock_repo_cls.return_value = mock_repo
 
-                    with mock.patch("app.auth.endpoints.log_login_failure"):
+                    with mock.patch("app.auth.credential_verification.log_login_failure"):
                         with pytest.raises(HTTPException) as exc_info:
                             await login(
                                 request=mock_request,
@@ -243,14 +243,14 @@ class TestLoginEndpoint:
 
         inactive_user = User(id=1, username="inactive_user", email="i@e.com", hashed_password="h", is_active=False)
 
-        with mock.patch("app.auth.endpoints.is_blocked", return_value=False):
-            with mock.patch("app.auth.endpoints.log_login_attempt"):
-                with mock.patch("app.auth.endpoints.UserRepository") as mock_repo_cls:
+        with mock.patch("app.auth.credential_verification.is_blocked", return_value=False):
+            with mock.patch("app.auth.credential_verification.log_login_attempt"):
+                with mock.patch("app.auth.credential_verification.UserRepository") as mock_repo_cls:
                     mock_repo = mock.MagicMock()
                     mock_repo.verify_credentials = mock.AsyncMock(return_value=inactive_user)
                     mock_repo_cls.return_value = mock_repo
 
-                    with mock.patch("app.auth.endpoints.log_login_failure"):
+                    with mock.patch("app.auth.credential_verification.log_login_failure"):
                         with pytest.raises(HTTPException) as exc_info:
                             await login(
                                 request=mock_request,
@@ -276,30 +276,32 @@ class TestLoginEndpoint:
         form_data.username = "testuser"
         form_data.password = "correct_password"
 
-        with mock.patch("app.auth.endpoints.is_blocked", return_value=False):
-            with mock.patch("app.auth.endpoints.log_login_attempt"):
-                with mock.patch("app.auth.endpoints.UserRepository") as mock_repo_cls:
+        with mock.patch("app.auth.credential_verification.is_blocked", return_value=False):
+            with mock.patch("app.auth.credential_verification.log_login_attempt"):
+                with mock.patch("app.auth.credential_verification.UserRepository") as mock_repo_cls:
                     mock_repo = mock.MagicMock()
                     mock_repo.verify_credentials = mock.AsyncMock(return_value=mock_user)
                     mock_repo_cls.return_value = mock_repo
 
-                    with mock.patch("app.auth.endpoints.log_login_success"):
+                    with mock.patch("app.auth.credential_verification.log_login_success"):
                         with mock.patch("app.auth.endpoints.get_settings") as mock_settings:
                             mock_settings.return_value.use_https = False
                             mock_settings.return_value.access_token_expire_minutes = 15
                             mock_settings.return_value.refresh_token_expire_days = 7
+                            with mock.patch("app.auth.endpoints.RefreshTokenRepository") as mock_refresh_cls:
+                                mock_refresh_cls.return_value.set_current = mock.AsyncMock()
 
-                            response = await login(
-                                request=mock_request,
-                                form_data=form_data,
-                                db=mock_db,
-                                jwt_handler=jwt_handler,
-                            )
+                                response = await login(
+                                    request=mock_request,
+                                    form_data=form_data,
+                                    db=mock_db,
+                                    jwt_handler=jwt_handler,
+                                )
 
-                            assert isinstance(response, Response)
-                            data = response.body
-                            assert b"access_token" in data
-                            assert b"refresh_token" in data
+                                assert isinstance(response, Response)
+                                data = response.body
+                                assert b"access_token" in data
+                                assert b"refresh_token" in data
 
 
 # ---------------------------------------------------------------------------
@@ -406,17 +408,57 @@ class TestRefreshTokenEndpoint:
             mock_repo.get_by_id = mock.AsyncMock(return_value=mock_user)
             mock_repo_cls.return_value = mock_repo
 
-            with mock.patch("app.auth.endpoints.log_token_refresh"):
-                response = await refresh_token(
-                    request=mock_request,
-                    token_request=token_request,
-                    db=mock_db,
-                    jwt_handler=jwt_handler,
-                )
+            with mock.patch("app.auth.endpoints.RefreshTokenRepository") as mock_refresh_cls:
+                mock_refresh_cls.return_value.is_valid = mock.AsyncMock(return_value=True)
+                mock_refresh_cls.return_value.set_current = mock.AsyncMock()
+                mock_refresh_cls.return_value.revoke = mock.AsyncMock()
 
-                assert isinstance(response, Response)
-                data = response.body
-                assert b"access_token" in data
+                with mock.patch("app.auth.endpoints.log_token_refresh"):
+                    response = await refresh_token(
+                        request=mock_request,
+                        token_request=token_request,
+                        db=mock_db,
+                        jwt_handler=jwt_handler,
+                    )
+
+                    assert isinstance(response, Response)
+                    data = response.body
+                    assert b"access_token" in data
+
+    @pytest.mark.asyncio
+    async def test_refresh_token_revoked(
+        self,
+        mock_request: mock.MagicMock,
+        mock_db: mock.MagicMock,
+        jwt_handler: JWTHandler,
+        mock_user: User,
+    ) -> None:
+        """Test refresh returns 401 and revokes when the token is not the user's current one."""
+        from fastapi import HTTPException
+
+        token_request = RefreshTokenRequest(refresh_token=jwt_handler.create_refresh_token("1"))
+
+        with mock.patch("app.auth.endpoints.UserRepository") as mock_repo_cls:
+            mock_repo = mock.MagicMock()
+            mock_repo.get_by_id = mock.AsyncMock(return_value=mock_user)
+            mock_repo_cls.return_value = mock_repo
+
+            with mock.patch("app.auth.endpoints.RefreshTokenRepository") as mock_refresh_cls:
+                mock_refresh_cls.return_value.is_valid = mock.AsyncMock(return_value=False)
+                mock_refresh_cls.return_value.revoke = mock.AsyncMock()
+
+                with mock.patch("app.auth.endpoints.log_suspicious_activity") as mock_suspicious:
+                    with pytest.raises(HTTPException) as exc_info:
+                        await refresh_token(
+                            request=mock_request,
+                            token_request=token_request,
+                            db=mock_db,
+                            jwt_handler=jwt_handler,
+                        )
+
+                    assert exc_info.value.status_code == 401
+                    mock_refresh_cls.return_value.revoke.assert_awaited_once_with(mock_user.id)
+                    mock_suspicious.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
@@ -428,7 +470,7 @@ class TestLogoutEndpoint:
     """Unit tests for logout endpoint."""
 
     @pytest.mark.asyncio
-    async def test_logout_html_redirect(self, mock_user: User) -> None:
+    async def test_logout_html_redirect(self, mock_db: mock.MagicMock, mock_user: User) -> None:
         """Test logout returns redirect for HTML requests."""
         from starlette.datastructures import Address
         from starlette.requests import Request
@@ -443,12 +485,14 @@ class TestLogoutEndpoint:
         request = Request(scope)
 
         with mock.patch("app.auth.endpoints.log_logout"):
-            response = await logout(request=request, current_user=mock_user)
+            with mock.patch("app.auth.endpoints.RefreshTokenRepository") as mock_refresh_cls:
+                mock_refresh_cls.return_value.revoke = mock.AsyncMock()
+                response = await logout(request=request, db=mock_db, current_user=mock_user)
 
-            assert response.status_code == 303
+                assert response.status_code == 303
 
     @pytest.mark.asyncio
-    async def test_logout_json_response(self, mock_user: User) -> None:
+    async def test_logout_json_response(self, mock_db: mock.MagicMock, mock_user: User) -> None:
         """Test logout returns JSON for API requests."""
         from starlette.datastructures import Address
         from starlette.requests import Request
@@ -463,9 +507,11 @@ class TestLogoutEndpoint:
         request = Request(scope)
 
         with mock.patch("app.auth.endpoints.log_logout"):
-            response = await logout(request=request, current_user=mock_user)
+            with mock.patch("app.auth.endpoints.RefreshTokenRepository") as mock_refresh_cls:
+                mock_refresh_cls.return_value.revoke = mock.AsyncMock()
+                response = await logout(request=request, db=mock_db, current_user=mock_user)
 
-            assert response.status_code == 200
+                assert response.status_code == 200
 
 
 # ---------------------------------------------------------------------------
@@ -543,16 +589,19 @@ class TestChangePasswordEndpoint:
             mock_repo.change_password = mock.AsyncMock()
             mock_repo_cls.return_value = mock_repo
 
-            with mock.patch("app.auth.endpoints.log_password_change"):
-                result = await change_password(
-                    request=mock_request,
-                    password_data=password_data,
-                    db=mock_db,
-                    current_user=mock_user,
-                )
+            with mock.patch("app.auth.endpoints.RefreshTokenRepository") as mock_refresh_cls:
+                mock_refresh_cls.return_value.revoke = mock.AsyncMock()
 
-                assert result["message"] == "Password changed successfully"
-                mock_repo.change_password.assert_awaited_once()
+                with mock.patch("app.auth.endpoints.log_password_change"):
+                    result = await change_password(
+                        request=mock_request,
+                        password_data=password_data,
+                        db=mock_db,
+                        current_user=mock_user,
+                    )
+
+                    assert result["message"] == "Password changed successfully"
+                    mock_repo.change_password.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------

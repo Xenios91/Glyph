@@ -268,6 +268,34 @@ class APIKey(Base, TimestampMixin):
     user: Mapped["User"] = relationship(back_populates="api_keys")
 
 
+class RefreshToken(Base, TimestampMixin):
+    """Model tracking the current valid refresh token per user.
+
+    Only one row exists per user at a time; rotating the refresh token
+    replaces the stored ``token_jti``, which invalidates the previous token.
+
+    Attributes:
+        id: Primary key
+        user_id: Foreign key to User (unique — one current token per user)
+        token_jti: JWT ``jti`` claim of the currently valid refresh token
+        created_at: Timestamp when the token was issued
+        modified_at: Timestamp when the token was last rotated
+
+    """
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    token_jti: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+
+
 class BehavioralScanReport(Base, TimestampMixin):
     """Stored behavioral scan report for a target.
 
