@@ -54,7 +54,7 @@ jobs:
         playwright install chromium --with-deps
     - name: Run E2E tests
       run: |
-        pytest tests/e2e -v
+        pytest tests/e2e -v --no-cov
     - name: Upload Playwright report on failure
       uses: actions/upload-artifact@v4
       if: failure()

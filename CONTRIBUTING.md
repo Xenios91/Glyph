@@ -146,8 +146,8 @@ pytest tests/ --ignore=tests/e2e -v
 # Run with coverage
 pytest tests/ --ignore=tests/e2e --cov=app --cov-report=term-missing
 
-# Run E2E tests
-pytest tests/e2e -v
+# Run E2E tests (coverage off: the e2e server runs in a subprocess)
+pytest tests/e2e -v --no-cov
 
 # Run specific test markers
 pytest -m "not slow"  # Skip slow tests
