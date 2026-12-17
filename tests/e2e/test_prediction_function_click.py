@@ -26,19 +26,31 @@ BASE_URL = "http://127.0.0.1:8000"
 # ---------------------------------------------------------------------------
 
 
+def _user_id(data_dir: str, username: str) -> int:
+    """Return the numeric id of a registered user from auth.db."""
+    conn = sqlite3.connect(Path(data_dir) / "auth.db")
+    try:
+        row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+    finally:
+        conn.close()
+    assert row is not None, f"Seeded user {username!r} not found in auth.db"
+    return int(row[0])
+
+
 def _seed_function(
     data_dir: str,
     model_name: str,
     function_name: str,
     tokens: str = "int main() { return 0; }",
+    user_id: int = 0,
 ) -> None:
-    """Insert a legacy (unowned) function row visible to every user."""
+    """Insert a user-owned function row (access is deny-by-default)."""
     conn = sqlite3.connect(Path(data_dir) / "functions.db")
     try:
         conn.execute(
-            "INSERT INTO functions (model_name, function_name, entrypoint, tokens) "
-            "VALUES (?, ?, ?, ?)",
-            (model_name, function_name, "0x401000", tokens),
+            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (model_name, user_id, function_name, "0x401000", tokens),
         )
         conn.commit()
     finally:
@@ -64,8 +76,9 @@ def _seed_prediction(
     model_name: str,
     function_name: str,
     tokens: str = "int main() { return 0; }",
+    user_id: int = 0,
 ) -> None:
-    """Insert a legacy (unowned) prediction whose data includes one function.
+    """Insert a user-owned prediction whose data includes one function.
 
     The ``functions_data`` BLOB is a joblib-dumped list of plain dicts, which
     the secure deserializer accepts (builtins only).
@@ -78,9 +91,9 @@ def _seed_prediction(
     conn = sqlite3.connect(Path(data_dir) / "predictions.db")
     try:
         conn.execute(
-            "INSERT INTO predictions (task_name, model_name, functions_data, function_count) "
-            "VALUES (?, ?, ?, ?)",
-            (task_name, model_name, buf.getvalue(), 1),
+            "INSERT INTO predictions (task_name, model_name, user_id, functions_data, function_count) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (task_name, model_name, user_id, buf.getvalue(), 1),
         )
         conn.commit()
     finally:
@@ -174,13 +187,14 @@ def test_prediction_details_row_click_navigates_to_side_by_side(
     declares a non-empty ``data-click-handler``) and reloaded the identical
     page instead of opening the side-by-side view.
     """
-    register_and_login(page)
+    username = register_and_login(page)
+    user_id = _user_id(data_dir, username)
     task_name = f"click-task-{uuid4().hex[:12]}"
     model_name = f"click-model-{uuid4().hex[:12]}"
     function_name = f"click_func_{uuid4().hex[:12]}"
     try:
-        _seed_function(data_dir, model_name, function_name)
-        _seed_prediction(data_dir, task_name, model_name, function_name)
+        _seed_function(data_dir, model_name, function_name, user_id=user_id)
+        _seed_prediction(data_dir, task_name, model_name, function_name, user_id=user_id)
 
         details_url = f"{BASE_URL}/getPrediction?task_name={task_name}&model_name={model_name}"
         page.goto(details_url)
@@ -216,13 +230,14 @@ def test_prediction_details_row_enter_key_navigates_to_side_by_side(
     Guards against regressing keyboard accessibility when the direct
     row-level keydown listener is skipped for delegation-owned rows.
     """
-    register_and_login(page)
+    username = register_and_login(page)
+    user_id = _user_id(data_dir, username)
     task_name = f"kbd-task-{uuid4().hex[:12]}"
     model_name = f"kbd-model-{uuid4().hex[:12]}"
     function_name = f"kbd_func_{uuid4().hex[:12]}"
     try:
-        _seed_function(data_dir, model_name, function_name)
-        _seed_prediction(data_dir, task_name, model_name, function_name)
+        _seed_function(data_dir, model_name, function_name, user_id=user_id)
+        _seed_prediction(data_dir, task_name, model_name, function_name, user_id=user_id)
 
         page.goto(f"{BASE_URL}/getPrediction?task_name={task_name}&model_name={model_name}")
         page.wait_for_load_state("domcontentloaded")
@@ -253,12 +268,13 @@ def test_prediction_list_row_click_still_navigates_to_details(
     Guards against over-broad application of the delegation guard, which must
     only skip rows whose enclosing table declares a non-empty handler.
     """
-    register_and_login(page)
+    username = register_and_login(page)
+    user_id = _user_id(data_dir, username)
     task_name = f"list-task-{uuid4().hex[:12]}"
     model_name = f"list-model-{uuid4().hex[:12]}"
     function_name = f"list_func_{uuid4().hex[:12]}"
     try:
-        _seed_prediction(data_dir, task_name, model_name, function_name)
+        _seed_prediction(data_dir, task_name, model_name, function_name, user_id=user_id)
 
         page.goto(f"{BASE_URL}/getPredictions")
         page.wait_for_load_state("domcontentloaded")
@@ -291,16 +307,26 @@ def test_prediction_details_diff_highlights_differing_bodies(
     original pane (diff target) at least one removed line, and both panes must
     keep equal ``.diff-line`` counts so synchronized scrolling stays aligned.
     """
-    register_and_login(page)
+    username = register_and_login(page)
+    user_id = _user_id(data_dir, username)
     task_name = f"diff-task-{uuid4().hex[:12]}"
     model_name = f"diff-model-{uuid4().hex[:12]}"
     function_name = f"diff_func_{uuid4().hex[:12]}"
     try:
         _seed_function(
-            data_dir, model_name, function_name, tokens="int main() { return 1; }"
+            data_dir,
+            model_name,
+            function_name,
+            tokens="int main() { return 1; }",
+            user_id=user_id,
         )
         _seed_prediction(
-            data_dir, task_name, model_name, function_name, tokens="int main() { return 0; }"
+            data_dir,
+            task_name,
+            model_name,
+            function_name,
+            tokens="int main() { return 0; }",
+            user_id=user_id,
         )
 
         page.goto(
@@ -338,14 +364,15 @@ def test_prediction_details_diff_shows_identical(
     """When the predicted and original function bodies are identical, no lines
     are highlighted as added/removed and the summary banner reports identity.
     """
-    register_and_login(page)
+    username = register_and_login(page)
+    user_id = _user_id(data_dir, username)
     task_name = f"same-task-{uuid4().hex[:12]}"
     model_name = f"same-model-{uuid4().hex[:12]}"
     function_name = f"same_func_{uuid4().hex[:12]}"
     try:
         # Both seed helpers default to the same body: `int main() { return 0; }`.
-        _seed_function(data_dir, model_name, function_name)
-        _seed_prediction(data_dir, task_name, model_name, function_name)
+        _seed_function(data_dir, model_name, function_name, user_id=user_id)
+        _seed_prediction(data_dir, task_name, model_name, function_name, user_id=user_id)
 
         page.goto(
             f"{BASE_URL}/getPredictionDetails?function_name={function_name}"

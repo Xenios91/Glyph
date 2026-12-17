@@ -91,14 +91,25 @@ class TestModelsPage:
         assert page.url == f"{BASE_URL}/getModels"
 
 
-def _seed_model(data_dir: str, name: str) -> None:
-    """Insert a legacy (unowned) model row visible to every user."""
+def _user_id(data_dir: str, username: str) -> int:
+    """Return the numeric id of a registered user from auth.db."""
+    conn = sqlite3.connect(Path(data_dir) / "auth.db")
+    try:
+        row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+    finally:
+        conn.close()
+    assert row is not None, f"Seeded user {username!r} not found in auth.db"
+    return int(row[0])
+
+
+def _seed_model(data_dir: str, name: str, user_id: int) -> None:
+    """Insert a model row owned by the test user (access is deny-by-default)."""
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
         conn.execute(
-            "INSERT INTO models (model_name, model_data, label_encoder_data) "
-            "VALUES (?, x'00', x'00')",
-            (name,),
+            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) "
+            "VALUES (?, ?, x'00', x'00')",
+            (name, user_id),
         )
         conn.commit()
     finally:
@@ -136,9 +147,10 @@ class TestModelStatusColumn:
         self, page: Any, server: Any, data_dir: str
     ) -> None:
         """The model table renders only the checkbox and MODEL NAME columns."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         model_name = f"e2e_nostatus_{uuid4().hex[:8]}"
-        _seed_model(data_dir, model_name)
+        _seed_model(data_dir, model_name, user_id)
         try:
             page.goto(f"{BASE_URL}/getModels")
             page.wait_for_load_state("networkidle")
@@ -169,9 +181,10 @@ class TestSymbolsDeleteConfirmation:
         self, page: Any, server: Any, data_dir: str
     ) -> None:
         """Clicking DELETE MODEL opens the styled modal; cancel keeps, confirm deletes."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         model_name = f"e2e_symdel_{uuid4().hex[:8]}"
-        _seed_model(data_dir, model_name)
+        _seed_model(data_dir, model_name, user_id)
         try:
             page.goto(f"{BASE_URL}/getSymbols?model_name={model_name}")
             page.wait_for_load_state("networkidle")

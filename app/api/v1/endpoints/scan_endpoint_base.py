@@ -22,7 +22,11 @@ from loguru import logger
 from pydantic import BaseModel
 
 from app.api.v1.endpoints.scan_targets import resolve_scan_target
+from app.database.llm_result_repository import LLMResultRepository
+from app.database.model_repository import ModelRepository
 from app.database.models import User
+from app.database.prediction_repository import PredictionRepository
+from app.database.scan_report_repository_base import ScanReportRepositoryBase
 from app.utils.responses import SuccessResponse, create_success_response
 
 __all__ = [
@@ -98,8 +102,8 @@ def scan_report_to_dict(
 async def available_models_endpoint(
     *,
     current_user: User,
-    model_repository: type,
-    prediction_repository: type,
+    model_repository: type[ModelRepository],
+    prediction_repository: type[PredictionRepository],
 ) -> SuccessResponse[Any]:
     """Get list of models and prediction tasks available for scanning.
 
@@ -135,9 +139,9 @@ async def scan_endpoint(
     generate_report: Any,
     report_model: type[BaseModel],
     result_model: type[BaseModel],
-    report_repository: type,
-    model_repository: type,
-    prediction_repository: type,
+    report_repository: type[ScanReportRepositoryBase],
+    model_repository: type[ModelRepository],
+    prediction_repository: type[PredictionRepository],
     function_repository: type,
     binary_repository: type,
     noun: str,
@@ -212,7 +216,7 @@ async def get_scan_results_endpoint(
     *,
     target_name: str,
     current_user: User,
-    report_repository: type,
+    report_repository: type[ScanReportRepositoryBase],
     results_noun: str,
     taint_decoder: Callable[[Any, str], list[dict[str, Any]]] | None = None,
 ) -> SuccessResponse[Any]:
@@ -277,9 +281,9 @@ async def delete_scan_results_endpoint(
     *,
     target_name: str,
     current_user: User,
-    report_repository: type,
+    report_repository: type[ScanReportRepositoryBase],
     results_noun: str,
-    llm_repository: type | None = None,
+    llm_repository: type[LLMResultRepository] | None = None,
 ) -> SuccessResponse[str]:
     """Delete the stored scan report (and, optionally, LLM results) for a target.
 

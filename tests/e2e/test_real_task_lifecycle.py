@@ -37,10 +37,21 @@ from playwright.sync_api import expect
 
 from tests.e2e.utils import BASE_URL, generate_unique_username, register_and_login
 
-# A minimal, valid-enough ELF header so the upload service's MIME sniffing
-# accepts the file. The decompile step will (and should) fail on this stub;
-# only the binary row + our seeded function matter for the task under test.
-_SAMPLE_ELF = b"\x7fELF" + b"\x00" * 64
+# A minimal, valid ELF64 header (64 bytes) so the upload service's MIME
+# sniffing accepts the file (a bare "\x7fELF" + zero bytes is detected as
+# text/plain and rejected). The decompile step will (and should) fail on
+# this stub; only the binary row + our seeded function matter for the task
+# under test.
+_SAMPLE_ELF = (
+    b"\x7fELF\x02\x01\x01\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x02\x00\x3e\x00\x01\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x40\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+)
 
 # Raw decompiled C code for the seeded function. ``raw_code.split()`` becomes
 # the function's ``tokenList``; the scanner joins tokens and matches

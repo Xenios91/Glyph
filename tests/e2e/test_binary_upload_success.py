@@ -13,6 +13,20 @@ from playwright.sync_api import expect
 
 from tests.e2e.utils import BASE_URL, generate_unique_username, register_and_login
 
+# Minimal valid ELF64 header (64 bytes). A bare "\x7fELF" + zero bytes is
+# detected by libmagic as text/plain and rejected by the upload service's
+# MIME check; this header is detected as application/x-executable.
+_SAMPLE_ELF = (
+    b"\x7fELF\x02\x01\x01\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x02\x00\x3e\x00\x01\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x40\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+)
+
 
 class TestFullSuccessfulUpload:
     """B1: Full successful upload flow."""
@@ -37,7 +51,7 @@ class TestFullSuccessfulUpload:
         # Act: select a valid ELF file (triggers upload automatically via change event)
         page.locator("#upload-binary").set_input_files(
             {"name": "sample.bin", "mimeType": "application/octet-stream",
-             "buffer": b"\x7fELF" + b"\x00" * 64}
+             "buffer": _SAMPLE_ELF}
         )
 
         # Assert: progress bar becomes visible

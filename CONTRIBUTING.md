@@ -27,7 +27,7 @@ This project follows a standard code of conduct. By participating, you are expec
    ```
 3. Add the upstream remote:
    ```bash
-   git remote add upstream https://github.com/original-owner/glyph.git
+   git remote add upstream https://github.com/Xenios91/Glyph.git
    ```
 
 ## Development Setup
@@ -232,5 +232,5 @@ Update `docs/API_REFERENCE.md` when adding or modifying API endpoints.
 
 ## Questions or Help?
 
-- Open an [issue](https://github.com/original-owner/glyph/issues) for bugs or feature requests.
+- Open an [issue](https://github.com/Xenios91/Glyph/issues) for bugs or feature requests.
 - Check existing issues and discussions before creating new ones.

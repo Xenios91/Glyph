@@ -11,8 +11,8 @@ details, binary functions) must carry the ``clickable-row`` affordance class
 plus a pointer cursor, and the server-rendered tables must show a trailing
 chevron cell.
 
-Seeded rows are legacy (``user_id`` NULL) so they are visible to every
-registered test user, or owned by the test user (binaries).
+Seeded rows are owned by the test user: access is deny-by-default, so a
+row without an owner is invisible to every user.
 """
 
 import io
@@ -31,14 +31,25 @@ from tests.e2e.utils import BASE_URL, register_and_login
 # ---------------------------------------------------------------------------
 
 
-def _seed_model(data_dir: str, name: str) -> None:
-    """Insert a legacy (unowned) model row visible to every user."""
+def _user_id(data_dir: str, username: str) -> int:
+    """Return the numeric id of a registered user from auth.db."""
+    conn = sqlite3.connect(Path(data_dir) / "auth.db")
+    try:
+        row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+    finally:
+        conn.close()
+    assert row is not None, f"Seeded user {username!r} not found in auth.db"
+    return int(row[0])
+
+
+def _seed_model(data_dir: str, name: str, user_id: int) -> None:
+    """Insert a model row owned by the test user."""
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
         conn.execute(
-            "INSERT INTO models (model_name, model_data, label_encoder_data) "
-            "VALUES (?, x'00', x'00')",
-            (name,),
+            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) "
+            "VALUES (?, ?, x'00', x'00')",
+            (name, user_id),
         )
         conn.commit()
     finally:
@@ -55,14 +66,14 @@ def _delete_model(data_dir: str, name: str) -> None:
         conn.close()
 
 
-def _seed_function(data_dir: str, model_name: str, function_name: str) -> None:
-    """Insert a legacy (unowned) function row visible to every user."""
+def _seed_function(data_dir: str, model_name: str, function_name: str, user_id: int) -> None:
+    """Insert a user-owned function row."""
     conn = sqlite3.connect(Path(data_dir) / "functions.db")
     try:
         conn.execute(
-            "INSERT INTO functions (model_name, function_name, entrypoint, tokens) "
-            "VALUES (?, ?, ?, ?)",
-            (model_name, function_name, "0x401000", "int main() { return 0; }"),
+            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (model_name, user_id, function_name, "0x401000", "int main() { return 0; }"),
         )
         conn.commit()
     finally:
@@ -82,8 +93,10 @@ def _delete_function(data_dir: str, model_name: str, function_name: str) -> None
         conn.close()
 
 
-def _seed_prediction(data_dir: str, task_name: str, model_name: str, function_name: str) -> None:
-    """Insert a legacy (unowned) prediction whose data includes one function.
+def _seed_prediction(
+    data_dir: str, task_name: str, model_name: str, function_name: str, user_id: int
+) -> None:
+    """Insert a user-owned prediction whose data includes one function.
 
     The ``functions_data`` BLOB is a joblib-dumped list of plain dicts, which
     the secure deserializer accepts (builtins only).
@@ -96,9 +109,9 @@ def _seed_prediction(data_dir: str, task_name: str, model_name: str, function_na
     conn = sqlite3.connect(Path(data_dir) / "predictions.db")
     try:
         conn.execute(
-            "INSERT INTO predictions (task_name, model_name, functions_data, function_count) "
-            "VALUES (?, ?, ?, ?)",
-            (task_name, model_name, buf.getvalue(), 1),
+            "INSERT INTO predictions (task_name, model_name, user_id, functions_data, function_count) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (task_name, model_name, user_id, buf.getvalue(), 1),
         )
         conn.commit()
     finally:
@@ -120,14 +133,7 @@ def _delete_prediction(data_dir: str, task_name: str, model_name: str) -> None:
 
 def _seed_binary(data_dir: str, username: str, name: str) -> int:
     """Insert a binary owned by the test user plus one decompiled function."""
-    auth = sqlite3.connect(Path(data_dir) / "auth.db")
-    try:
-        row = auth.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
-    finally:
-        auth.close()
-    assert row is not None, f"Seeded user {username!r} not found in auth.db"
-    user_id = row[0]
-
+    user_id = _user_id(data_dir, username)
     conn = sqlite3.connect(Path(data_dir) / "binaries.db")
     try:
         cur = conn.execute(
@@ -235,11 +241,12 @@ class TestBreadcrumbs:
 
     def test_function_page_breadcrumb_model_branch(self, page: Any, server: Any, data_dir: str) -> None:
         """The function page (model source) shows SYMBOLS / <model> / <function>."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         model_name = f"bc-model-{uuid4().hex[:12]}"
         function_name = f"bc_func_{uuid4().hex[:12]}"
         try:
-            _seed_function(data_dir, model_name, function_name)
+            _seed_function(data_dir, model_name, function_name, user_id)
             page.goto(f"{BASE_URL}/getFunction?model_name={model_name}&function_name={function_name}")
             page.wait_for_load_state("domcontentloaded")
             _assert_breadcrumb(
@@ -255,12 +262,13 @@ class TestBreadcrumbs:
 
     def test_prediction_page_breadcrumb(self, page: Any, server: Any, data_dir: str) -> None:
         """The prediction page shows PREDICTIONS / <task> with PREDICTIONS linked."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         task_name = f"bc-task-{uuid4().hex[:12]}"
         model_name = f"bc-model-{uuid4().hex[:12]}"
         function_name = f"bc_func_{uuid4().hex[:12]}"
         try:
-            _seed_prediction(data_dir, task_name, model_name, function_name)
+            _seed_prediction(data_dir, task_name, model_name, function_name, user_id)
             page.goto(f"{BASE_URL}/getPrediction?task_name={task_name}&model_name={model_name}")
             page.wait_for_load_state("domcontentloaded")
             _assert_breadcrumb(page, [("PREDICTIONS", "/getPredictions")], current_text=task_name)
@@ -269,13 +277,14 @@ class TestBreadcrumbs:
 
     def test_prediction_details_page_breadcrumb(self, page: Any, server: Any, data_dir: str) -> None:
         """The prediction details page shows PREDICTIONS / <task> / <function>."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         task_name = f"bc-task-{uuid4().hex[:12]}"
         model_name = f"bc-model-{uuid4().hex[:12]}"
         function_name = f"bc_func_{uuid4().hex[:12]}"
         try:
-            _seed_function(data_dir, model_name, function_name)
-            _seed_prediction(data_dir, task_name, model_name, function_name)
+            _seed_function(data_dir, model_name, function_name, user_id)
+            _seed_prediction(data_dir, task_name, model_name, function_name, user_id)
             page.goto(
                 f"{BASE_URL}/getPredictionDetails"
                 f"?model_name={model_name}&function_name={function_name}&task_name={task_name}"
@@ -304,10 +313,11 @@ class TestClickableRowAffordances:
 
     def test_model_rows_have_clickable_affordance(self, page: Any, server: Any, data_dir: str) -> None:
         """Model table rows carry clickable-row, a chevron cell, and pointer cursor."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         model_name = f"aff-model-{uuid4().hex[:12]}"
         try:
-            _seed_model(data_dir, model_name)
+            _seed_model(data_dir, model_name, user_id)
             page.goto(f"{BASE_URL}/getModels")
             page.wait_for_load_state("domcontentloaded")
             row = page.locator(f"tr[data-model-name='{model_name}']")
@@ -318,12 +328,13 @@ class TestClickableRowAffordances:
 
     def test_symbols_rows_have_clickable_affordance(self, page: Any, server: Any, data_dir: str) -> None:
         """Symbols table rows carry clickable-row, a chevron cell, and pointer cursor."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         model_name = f"aff-model-{uuid4().hex[:12]}"
         function_name = f"aff_func_{uuid4().hex[:12]}"
         try:
-            _seed_model(data_dir, model_name)
-            _seed_function(data_dir, model_name, function_name)
+            _seed_model(data_dir, model_name, user_id)
+            _seed_function(data_dir, model_name, function_name, user_id)
             page.goto(f"{BASE_URL}/getSymbols?model_name={model_name}")
             page.wait_for_load_state("domcontentloaded")
             row = page.locator(f"tr[id='{function_name}-id']")
@@ -335,12 +346,13 @@ class TestClickableRowAffordances:
 
     def test_prediction_list_rows_have_clickable_affordance(self, page: Any, server: Any, data_dir: str) -> None:
         """Prediction list rows carry clickable-row, a chevron cell, and pointer cursor."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         task_name = f"aff-task-{uuid4().hex[:12]}"
         model_name = f"aff-model-{uuid4().hex[:12]}"
         function_name = f"aff_func_{uuid4().hex[:12]}"
         try:
-            _seed_prediction(data_dir, task_name, model_name, function_name)
+            _seed_prediction(data_dir, task_name, model_name, function_name, user_id)
             page.goto(f"{BASE_URL}/getPredictions")
             page.wait_for_load_state("domcontentloaded")
             row = page.locator(f"tr[data-task-name='{task_name}']")
@@ -351,12 +363,13 @@ class TestClickableRowAffordances:
 
     def test_prediction_detail_rows_have_clickable_affordance(self, page: Any, server: Any, data_dir: str) -> None:
         """Prediction detail rows carry clickable-row, a chevron cell, and pointer cursor."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         task_name = f"aff-task-{uuid4().hex[:12]}"
         model_name = f"aff-model-{uuid4().hex[:12]}"
         function_name = f"aff_func_{uuid4().hex[:12]}"
         try:
-            _seed_prediction(data_dir, task_name, model_name, function_name)
+            _seed_prediction(data_dir, task_name, model_name, function_name, user_id)
             page.goto(f"{BASE_URL}/getPrediction?task_name={task_name}&model_name={model_name}")
             page.wait_for_load_state("domcontentloaded")
             row = page.locator(f"tr[data-function-name='{function_name}']")

@@ -8,11 +8,20 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        GLYPH_VERSION: "0.4.0"
+        GLYPH_VERSION: "0.5.0"
     container_name: glyph
     restart: unless-stopped
     ports:
       - "${GLYPH_PORT:-8000}:8000"
+    # PRODUCTION STARTUP PITFALL: GLYPH_ENV defaults to "production" above, and
+    # the production guard refuses to start unless jwt_secret_key is a real,
+    # strong secret. The committed config.yml is baked into the image AND the
+    # YAML source outranks environment variables (see settings_customise_sources
+    # in app/config/settings.py), so setting GLYPH_JWT_SECRET_KEY alone is NOT
+    # enough — the default "change-me-in-production" in config.yml masks it and
+    # the container crash-loops under `restart: unless-stopped`.
+    # Before running, edit config.yml and set a strong jwt_secret_key (or remove
+    # that key from config.yml and provide it via GLYPH_JWT_SECRET_KEY).
     environment:
       - GLYPH_ENV=${GLYPH_ENV:-production}
       - GLYPH_JWT_SECRET_KEY=${GLYPH_JWT_SECRET_KEY:-}

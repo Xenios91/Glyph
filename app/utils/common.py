@@ -3,6 +3,8 @@
 import re
 from typing import Any, Protocol
 
+from sqlalchemy.orm import Mapped
+
 #: Placeholder shown in the "Original Function" panel when the model function
 #: does not exist in the functions DB. This happens when the predicted binary
 #: is not the (or not the same as) the binary used during model training, so
@@ -13,9 +15,11 @@ MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER = "Model function not found (binary was not
 class _FunctionLike(Protocol):
     """Structural type for objects with the BinaryFunction fields we need."""
 
-    function_name: str
-    entrypoint: str
-    raw_code: str
+    # ``Mapped[str]`` matches the SQLAlchemy column typing used by the
+    # ``BinaryFunction`` ORM model (see ``app/database/models.py``).
+    function_name: Mapped[str]
+    entrypoint: Mapped[str]
+    raw_code: Mapped[str]
 
 
 def binary_function_to_dict(bf: _FunctionLike) -> dict[str, Any]:
@@ -180,7 +184,7 @@ def format_code(code: str) -> str:
     # literal's opening quote, ``escaped`` handles backslash escapes).
     body_start = opening_brace_pos + 1
     depth = 1
-    open_quote: str | None = None
+    open_quote = None
     escaped = False
     end_pos = -1
     for idx in range(body_start, len(code)):

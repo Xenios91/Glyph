@@ -120,10 +120,7 @@ class TestPredictTokensRequest:
 class TestConfigRouter:
     """Tests for config router endpoints."""
 
-    @patch("app.api.v1.endpoints.config.get_settings")
-    def test_save_config_global_fields_read_only(
-        self, mock_get_settings: Any, config_client: TestClient
-    ) -> None:
+    def test_save_config_global_fields_read_only(self, config_client: TestClient) -> None:
         """Global (non-LLM) fields are read-only: a regular user gets 403.
 
         Regression test for the v0.4.0 security fix: there is no admin role,
@@ -132,11 +129,6 @@ class TestConfigRouter:
         privilege-escalation vector. The endpoint now rejects global fields
         with 403 GLOBAL_CONFIG_READONLY.
         """
-        from unittest.mock import Mock
-
-        mock_settings = Mock()
-        mock_get_settings.return_value = mock_settings
-
         response = config_client.post(
             "/config/save",
             json={"max_file_size_mb": 100, "cpu_cores": 4},
@@ -149,14 +141,8 @@ class TestConfigRouter:
         assert detail["success"] is False
         assert "GLOBAL_CONFIG_READONLY" in detail.get("error", {}).get("code", "")
 
-    @patch("app.api.v1.endpoints.config.get_settings")
-    def test_save_config_cpu_cores_read_only(self, mock_get_settings: Any, config_client: TestClient) -> None:
+    def test_save_config_cpu_cores_read_only(self, config_client: TestClient) -> None:
         """cpu_cores is read-only: any value (even out-of-range) is rejected with 403."""
-        from unittest.mock import Mock
-
-        mock_settings = Mock()
-        mock_get_settings.return_value = mock_settings
-
         response = config_client.post(
             "/config/save",
             json={"cpu_cores": 100},
@@ -168,19 +154,8 @@ class TestConfigRouter:
         assert detail["success"] is False
         assert "GLOBAL_CONFIG_READONLY" in detail.get("error", {}).get("code", "")
 
-    @patch("app.api.v1.endpoints.config.get_settings")
-    def test_save_config_partial_update_global_read_only(
-        self,
-        mock_get_settings: Any,
-        config_client: TestClient,
-    ) -> None:
+    def test_save_config_partial_update_global_read_only(self, config_client: TestClient) -> None:
         """A partial update touching a global field is rejected with 403."""
-        from unittest.mock import Mock
-
-        mock_settings = Mock()
-        mock_settings.max_file_size_mb = 100
-        mock_get_settings.return_value = mock_settings
-
         response = config_client.post(
             "/config/save",
             json={"max_file_size_mb": 50},
@@ -192,23 +167,12 @@ class TestConfigRouter:
         assert detail["success"] is False
         assert "GLOBAL_CONFIG_READONLY" in detail.get("error", {}).get("code", "")
 
-    @patch("app.api.v1.endpoints.config.get_settings")
-    def test_save_config_global_rejected_llm_still_saves(
-        self,
-        mock_get_settings: Any,
-        config_client: TestClient,
-        tmp_path: Path,
-        monkeypatch: Any,
-    ) -> None:
+    def test_save_config_global_rejected_llm_still_saves(self, config_client: TestClient) -> None:
         """Regression: global fields 403, but a pure LLM update still saves (200).
 
         Verifies the per-user LLM block remains writable for all
         authenticated users while the global (non-LLM) fields are locked.
         """
-        settings = self._llm_settings()
-        mock_get_settings.return_value = settings
-        monkeypatch.setattr("app.api.v1.endpoints.config._CONFIG_FILE", tmp_path / "config.yml")
-
         # 1) A payload mixing a global field with an LLM block is rejected
         #    (the global check runs before the LLM block is processed).
         response = config_client.post(
@@ -231,38 +195,22 @@ class TestConfigRouter:
         assert data["success"] is True
         mock_upsert.assert_awaited_once_with(1, {"model": "llama-3"})
 
-    @staticmethod
-    def _llm_settings() -> Any:
-        """Build a settings mock with real scalar values (yaml.dump-safe)."""
-        from unittest.mock import Mock
-
-        settings = Mock()
-        settings.max_file_size_mb = 512
-        settings.cpu_cores = 4
-        settings.llm = LLMConfig()
-        return settings
-
-    @patch("app.api.v1.endpoints.config.get_settings")
     def test_save_config_llm_full(
         self,
-        mock_get_settings: Any,
         config_client: TestClient,
-        tmp_path: Path,
         monkeypatch: Any,
     ) -> None:
-        """Test saving an LLM config upserts the per-user row with normalized values."""
-        import socket
+        """Test saving an LLM config upserts the per-user row with normalized values.
 
-        settings = self._llm_settings()
-        mock_get_settings.return_value = settings
-        monkeypatch.setattr("app.api.v1.endpoints.config._CONFIG_FILE", tmp_path / "config.yml")
+        The global config.yml is never written by the save endpoint (per-user
+        LLM settings live in the database), so no file redirection is needed.
+        """
+        import socket
 
         # The save path resolves the base_url host via the SSRF guard; mock DNS
         # to a public IP so the (public) host is accepted.
         def _public_dns(host: str, port: int, *args: Any, **kwargs: Any) -> list[tuple]:
-            return [
-                (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (), ("93.184.216.34", port))
-            ]
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (), ("93.184.216.34", port))]
 
         monkeypatch.setattr("app.utils.ssrf_guard.socket.getaddrinfo", _public_dns)
 
@@ -301,16 +249,9 @@ class TestConfigRouter:
             },
         )
 
-        # The global config.yml must not receive the user's LLM settings.
-        persisted = yaml.safe_load((tmp_path / "config.yml").read_text(encoding="utf-8"))
-        assert persisted == {"max_file_size_mb": 512, "cpu_cores": 4}
-
-    @patch("app.api.v1.endpoints.config.get_settings")
     def test_save_config_llm_rejects_non_public_base_url(
         self,
-        mock_get_settings: Any,
         config_client: TestClient,
-        tmp_path: Path,
         monkeypatch: Any,
     ) -> None:
         """Saving a base_url that resolves to a non-public IP is rejected with 400.
@@ -322,14 +263,8 @@ class TestConfigRouter:
         """
         import socket
 
-        settings = self._llm_settings()
-        mock_get_settings.return_value = settings
-        monkeypatch.setattr("app.api.v1.endpoints.config._CONFIG_FILE", tmp_path / "config.yml")
-
         def _reserved_dns(host: str, port: int, *args: Any, **kwargs: Any) -> list[tuple]:
-            return [
-                (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (), ("192.0.2.1", port))
-            ]
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (), ("192.0.2.1", port))]
 
         monkeypatch.setattr("app.utils.ssrf_guard.socket.getaddrinfo", _reserved_dns)
 
@@ -347,12 +282,9 @@ class TestConfigRouter:
         assert detail.get("error", {}).get("code", "") == "INVALID_LLM_BASE_URL"
         mock_upsert.assert_not_awaited()
 
-    @patch("app.api.v1.endpoints.config.get_settings")
     def test_save_config_llm_accepts_local_base_url(
         self,
-        mock_get_settings: Any,
         config_client: TestClient,
-        tmp_path: Path,
         monkeypatch: Any,
     ) -> None:
         """Saving an LLM config with a local base_url (localhost) succeeds.
@@ -363,14 +295,8 @@ class TestConfigRouter:
         """
         import socket
 
-        settings = self._llm_settings()
-        mock_get_settings.return_value = settings
-        monkeypatch.setattr("app.api.v1.endpoints.config._CONFIG_FILE", tmp_path / "config.yml")
-
         def _loopback_dns(host: str, port: int, *args: Any, **kwargs: Any) -> list[tuple]:
-            return [
-                (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (), ("127.0.0.1", port))
-            ]
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (), ("127.0.0.1", port))]
 
         monkeypatch.setattr("app.utils.ssrf_guard.socket.getaddrinfo", _loopback_dns)
 
@@ -388,23 +314,12 @@ class TestConfigRouter:
         assert data["success"] is True
         mock_upsert.assert_awaited_once_with(1, {"base_url": "http://localhost:11434"})
 
-    @patch("app.api.v1.endpoints.config.get_settings")
-    def test_save_config_llm_rejects_ip_literal_base_url(
-        self,
-        mock_get_settings: Any,
-        config_client: TestClient,
-        tmp_path: Path,
-        monkeypatch: Any,
-    ) -> None:
+    def test_save_config_llm_rejects_ip_literal_base_url(self, config_client: TestClient) -> None:
         """A base_url that is a link-local IP literal (cloud metadata) is rejected.
 
         IP literals are rejected by the SSRF guard without any DNS lookup, so
         no DNS mock is needed: 169.254.169.254 is the AWS metadata endpoint.
         """
-        settings = self._llm_settings()
-        mock_get_settings.return_value = settings
-        monkeypatch.setattr("app.api.v1.endpoints.config._CONFIG_FILE", tmp_path / "config.yml")
-
         with patch(
             "app.api.v1.endpoints.config.LLMUserConfigRepository.upsert",
             new_callable=AsyncMock,
@@ -419,17 +334,18 @@ class TestConfigRouter:
         assert detail.get("error", {}).get("code", "") == "INVALID_LLM_BASE_URL"
         mock_upsert.assert_not_awaited()
 
-    @patch("app.api.v1.endpoints.config.get_settings")
     def test_save_config_llm_partial_preserves_other_fields(
         self,
-        mock_get_settings: Any,
         config_client: TestClient,
         tmp_path: Path,
         monkeypatch: Any,
     ) -> None:
-        """Test that a partial LLM update only upserts the provided fields."""
-        settings = self._llm_settings()
-        mock_get_settings.return_value = settings
+        """Test that a partial LLM update only upserts the provided fields.
+
+        The save endpoint never writes config.yml, so the pre-seeded file
+        (standing in for the operator's global config) must be byte-identical
+        after the save.
+        """
         config_file = tmp_path / "config.yml"
         config_file.write_text(
             yaml.safe_dump(
@@ -437,7 +353,7 @@ class TestConfigRouter:
             ),
             encoding="utf-8",
         )
-        monkeypatch.setattr("app.api.v1.endpoints.config._CONFIG_FILE", config_file)
+        original = config_file.read_text(encoding="utf-8")
 
         with patch(
             "app.api.v1.endpoints.config.LLMUserConfigRepository.upsert",
@@ -447,27 +363,21 @@ class TestConfigRouter:
 
         assert response.status_code == 200
         mock_upsert.assert_awaited_once_with(1, {"model": "new-model"})
-        # The global file's llm section (global defaults) is left untouched.
-        persisted = yaml.safe_load(config_file.read_text(encoding="utf-8"))
-        assert persisted["llm"] == {"model": "old-model", "api_key": "sk-old"}
+        # The global config.yml is never rewritten by the save endpoint.
+        assert config_file.read_text(encoding="utf-8") == original
 
-    @patch("app.api.v1.endpoints.config.get_settings")
     def test_save_config_llm_port_null_clears(
         self,
-        mock_get_settings: Any,
         config_client: TestClient,
         tmp_path: Path,
-        monkeypatch: Any,
     ) -> None:
         """Test that an explicit null port is upserted as a clear for the user row."""
-        settings = self._llm_settings()
-        mock_get_settings.return_value = settings
         config_file = tmp_path / "config.yml"
         config_file.write_text(
             yaml.safe_dump({"cpu_cores": 1, "max_file_size_mb": 512, "llm": {"port": 9999}}),
             encoding="utf-8",
         )
-        monkeypatch.setattr("app.api.v1.endpoints.config._CONFIG_FILE", config_file)
+        original = config_file.read_text(encoding="utf-8")
 
         with patch(
             "app.api.v1.endpoints.config.LLMUserConfigRepository.upsert",
@@ -477,26 +387,21 @@ class TestConfigRouter:
 
         assert response.status_code == 200
         mock_upsert.assert_awaited_once_with(1, {"port": None})
-        persisted = yaml.safe_load(config_file.read_text(encoding="utf-8"))
-        assert persisted["llm"] == {"port": 9999}
+        # The global config.yml is never rewritten by the save endpoint.
+        assert config_file.read_text(encoding="utf-8") == original
 
-    @patch("app.api.v1.endpoints.config.get_settings")
     def test_save_config_without_llm_leaves_section(
         self,
-        mock_get_settings: Any,
         config_client: TestClient,
         tmp_path: Path,
-        monkeypatch: Any,
     ) -> None:
         """Test that saving only global fields is rejected and leaves config.yml untouched."""
-        settings = self._llm_settings()
-        mock_get_settings.return_value = settings
         config_file = tmp_path / "config.yml"
         config_file.write_text(
             yaml.safe_dump({"cpu_cores": 1, "max_file_size_mb": 512, "llm": {"model": "keep-me"}}),
             encoding="utf-8",
         )
-        monkeypatch.setattr("app.api.v1.endpoints.config._CONFIG_FILE", config_file)
+        original = config_file.read_text(encoding="utf-8")
 
         response = config_client.post("/config/save", json={"cpu_cores": 4})
 
@@ -505,9 +410,7 @@ class TestConfigRouter:
         assert response.status_code == 403
         detail = response.json().get("detail", response.json())
         assert detail.get("error", {}).get("code", "") == "GLOBAL_CONFIG_READONLY"
-        persisted = yaml.safe_load(config_file.read_text(encoding="utf-8"))
-        assert persisted["llm"] == {"model": "keep-me"}
-        assert persisted["cpu_cores"] == 1
+        assert config_file.read_text(encoding="utf-8") == original
 
     @pytest.mark.parametrize(
         ("llm_payload", "expected_code"),
@@ -528,20 +431,13 @@ class TestConfigRouter:
             ({"max_concurrent": 0}, "INVALID_LLM_MAX_CONCURRENT"),
         ],
     )
-    @patch("app.api.v1.endpoints.config.get_settings")
     def test_save_config_invalid_llm(
         self,
-        mock_get_settings: Any,
         config_client: TestClient,
         llm_payload: dict[str, Any],
         expected_code: str,
     ) -> None:
         """Test that invalid LLM values are rejected with an INVALID_LLM_* code."""
-        from unittest.mock import Mock
-
-        mock_settings = Mock()
-        mock_get_settings.return_value = mock_settings
-
         response = config_client.post("/config/save", json={"llm": llm_payload})
 
         assert response.status_code == 400

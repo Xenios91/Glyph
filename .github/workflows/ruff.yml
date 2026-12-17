@@ -3,6 +3,8 @@ name: Ruff
 on:
   push:
     branches: [ "main" ]
+    # Lint release tags too (see RELEASE_READINESS_V0.5.0.md, item 16).
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
 

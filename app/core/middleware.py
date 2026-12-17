@@ -35,7 +35,9 @@ class CSPMiddleware:
     # + Google Fonts) to block style-element injection, while inline style
     # *attributes* (style-src-attr) still allow 'unsafe-inline' for the
     # handful of JS-driven dynamic styles (progress bars, canvas tooltips).
-    # Full inline-style cleanup is tracked as follow-up work.
+    # The 'unsafe-inline' carve-out is a documented, accepted risk
+    # (SECURITY.md "Accepted Risks", v0.5.0 review item 17); full
+    # inline-style cleanup is tracked as follow-up work.
     CSP_HEADER = (
         "default-src 'self'; "
         "script-src 'self'; "

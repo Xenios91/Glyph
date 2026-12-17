@@ -20,7 +20,7 @@
 FROM python:3.12-slim AS version
 WORKDIR /src
 COPY app/_version.py app/_version.py
-ARG GLYPH_VERSION=0.4.0
+ARG GLYPH_VERSION=0.5.0
 RUN ACTUAL=$(python -c "from app._version import __version__; print(__version__)") \
     && if [ "$ACTUAL" != "$GLYPH_VERSION" ]; then \
          echo "ERROR: GLYPH_VERSION ($GLYPH_VERSION) does not match app/_version.py ($ACTUAL)." >&2 \
@@ -41,8 +41,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libffi-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Install uv for fast dependency resolution
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# Install uv for fast dependency resolution.
+# Pinned to a specific release (not :latest) so builds are reproducible and a
+# future uv major/minor bump cannot silently change dependency resolution.
+# To bump, update the tag below (verify the tag exists on ghcr.io/astral-sh/uv).
+COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /usr/local/bin/uv
 
 # Copy dependency files
 COPY pyproject.toml .
@@ -59,7 +62,7 @@ FROM python:3.12-slim AS production
 
 # Set labels. The version must match app/_version.py — the "version" stage above
 # fails the build if it does not, so this label can never silently drift.
-ARG GLYPH_VERSION=0.4.0
+ARG GLYPH_VERSION=0.5.0
 LABEL maintainer="glyph-team"
 LABEL description="Glyph - Architecture-independent binary analysis tool (API/UI only; Ghidra/JDK not bundled)"
 LABEL version="${GLYPH_VERSION}"

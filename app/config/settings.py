@@ -175,6 +175,13 @@ def _validate_production_settings(settings: GlyphSettings) -> None:
         )
 
     if not settings.use_https:
+        # Intentional: unlike the other production guards above, this one does
+        # NOT refuse to start. It is documented as a deliberate, acknowledged
+        # risk (see SECURITY.md, "Production startup guards"): some production
+        # deployments (e.g. behind a non-TLS internal proxy) cannot set
+        # use_https=true, so a hard fail-fast would block legitimate setups.
+        # The CRITICAL log line is the operational signal that the deployment
+        # is serving cookies without the Secure flag.
         if is_production:
             logger.critical(
                 "use_https is False in production! "

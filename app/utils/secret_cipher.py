@@ -15,8 +15,9 @@ one deterministically via SHA-256, so operators can set an arbitrary secret.
 
 Stored values are prefixed with a version tag (``enc1:``) so that future
 re-encryption schemes can be detected and migrated without ambiguity. A value
-without the prefix is treated as legacy plaintext (pre-encryption) and is
-returned as-is; it is re-encrypted the next time the row is upserted.
+without the prefix is legacy plaintext (pre-encryption); it is rejected by
+:meth:`SecretCipher.decrypt` and treated as unset by :func:`decrypt_api_key`
+— run ``python -m scripts.migrate_llm_keys`` to re-encrypt such rows.
 """
 
 import base64
@@ -89,22 +90,27 @@ class SecretCipher:
         """Decrypt a versioned token back to the original secret.
 
         Args:
-            token: A value as stored in the database. If it carries the
-                ``enc1:`` prefix it is decrypted; otherwise it is returned
-                unchanged (legacy plaintext fallback).
+            token: A value as stored in the database. It must carry the
+                ``enc1:`` prefix; values without it are legacy plaintext
+                stored before encryption was introduced and are rejected.
 
         Returns:
-            The decrypted secret, or the input unchanged when it is legacy
-            plaintext.
+            The decrypted secret.
 
         Raises:
+            ValueError: When the value is not a versioned encrypted token
+                (legacy plaintext — run ``scripts/migrate_llm_keys.py`` to
+                re-encrypt such rows).
             InvalidToken: When the token is prefixed but cannot be decrypted
                 (key rotation or corruption).
 
         """
         if not token.startswith(ENC_PREFIX):
-            # Legacy plaintext stored before encryption was introduced.
-            return token
+            # Legacy plaintext stored before encryption was introduced. The
+            # passthrough fallback that returned it as-is was retired in
+            # v0.5.0: such rows must be re-encrypted with
+            # scripts/migrate_llm_keys.py.
+            raise ValueError("stored value is not an encrypted token (legacy plaintext)")
         payload = token[len(ENC_PREFIX):]
         return self._fernet.decrypt(payload.encode()).decode()
 
@@ -130,27 +136,42 @@ def get_secret_cipher() -> SecretCipher:
 
 
 def decrypt_api_key(stored: str) -> str:
-    """Decrypt a stored API key, tolerating legacy plaintext and bad tokens.
+    """Decrypt a stored API key, treating legacy plaintext and bad tokens as unset.
 
     This is the repository-boundary helper: it never raises. A legacy
-    plaintext value is returned as-is; a token that fails to decrypt (e.g.
-    after a key rotation) logs a warning and returns an empty string so the
-    key is treated as unset rather than crashing the request.
+    plaintext value (no ``enc1:`` prefix) or a token that fails to decrypt
+    (e.g. after a key rotation) logs a warning and returns an empty string so
+    the key is treated as unset rather than crashing the request.
 
     Args:
         stored: The raw value read from the database.
 
     Returns:
-        The decrypted key, or "" when the value is empty or undecryptable.
+        The decrypted key, or "" when the value is empty, legacy plaintext,
+        or undecryptable.
 
     """
     if not stored:
         return ""
     try:
-        return get_secret_cipher().decrypt(stored)
+        cipher = get_secret_cipher()
+    except ValueError:
+        # An empty/misconfigured cipher key (guarded at startup in production).
+        logger.warning("Secret cipher key is not configured; treating stored LLM API key as unset")
+        return ""
+    try:
+        return cipher.decrypt(stored)
     except InvalidToken:
         logger.warning(
             "Stored LLM API key could not be decrypted (key rotation or corruption); "
             "treating it as unset"
+        )
+        return ""
+    except ValueError:
+        # InvalidToken is a ValueError subclass, so this only catches the
+        # legacy-plaintext rejection from decrypt().
+        logger.warning(
+            "Stored LLM API key is legacy plaintext (no enc1: prefix); treating it as "
+            "unset. Run `python -m scripts.migrate_llm_keys` to re-encrypt it"
         )
         return ""

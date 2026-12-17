@@ -6,6 +6,7 @@ We actively monitor and provide security patches for the following versions of *
 
 | Version | Supported          |
 | ------- | ------------------ |
+| **0.5.0** | :white_check_mark: |
 | **0.4.0** | :white_check_mark: |
 | **0.3.x** | :white_check_mark: |
 | < 0.1.0   | :x:                |
@@ -58,3 +59,35 @@ Local LLM runtimes (the default `base_url` is `http://localhost:11434` for Ollam
 - Anything that would otherwise trip the guard
 
 The carve-out deliberately does **not** cover link-local, CGNAT (`100.64.0.0/10`), or unspecified addresses, so the metadata endpoint and other sensitive local ranges remain inaccessible even from the LLM path.
+
+---
+
+## Production Startup Guards
+
+When `GLYPH_ENV=production`, Glyph validates security-critical settings at startup ([`app/config/settings.py`](app/config/settings.py), `_validate_production_settings`) and **refuses to start** (`RuntimeError`) if any of the following hold:
+
+- `jwt_secret_key` is the default value or shorter than 32 characters
+- `secret_cipher_key` is the default value
+- `auth_enabled` is `false`
+
+### `use_https=false` — documented, non-fatal warning
+
+`use_https=false` in production is an **intentionally non-fatal** guard: the app logs a **CRITICAL** message and continues to start. This is a deliberate, acknowledged risk accepted by the maintainers (v0.5.0 review, item 7).
+
+**Impact:** session/JWT cookies are sent without the `Secure` flag and the `Strict-Transport-Security` header is absent, so credentials can be exposed on unencrypted connections.
+
+**Why not fail-fast:** some production deployments (e.g. behind a non-TLS internal proxy or for local-network lab use) cannot set `use_https=true`, and a hard startup failure would block those legitimate setups.
+
+**Operator action:** set `GLYPH_USE_HTTPS=true` (or `use_https: true` in `config.yml`) whenever the deployment is reachable over TLS, including behind a TLS-terminating reverse proxy. Monitor for the CRITICAL log line `use_https is False in production!` in production logs and treat its presence as a configuration review item.
+
+---
+
+## Accepted Risks
+
+### `style-src-attr 'unsafe-inline'` in the app CSP
+
+The app's Content-Security-Policy ([`app/core/middleware.py`](app/core/middleware.py), `CSP_HEADER`) keeps `style-src-attr 'self' 'unsafe-inline'`. Inline *styles* cannot execute code, so this is a much smaller risk than inline scripts — but in the presence of any other XSS it could enable CSS-based exfiltration or UI-overlay attacks.
+
+**Accepted by maintainer 2026-12-17 (v0.5.0 review, item 17):** the carve-out is retained because a handful of UI code paths still inject inline `style=""` attributes via `innerHTML` (similarity-dashboard table rows, markdown table alignment, the status-bar tooltip, and the call-graph tooltip). Removing `'unsafe-inline'` requires migrating those sites to CSS classes / DOM `style` writes and a UI regression pass; it is tracked as follow-up work rather than a release blocker.
+
+**Planned remediation:** migrate the remaining inline-attribute styles to CSS classes or `element.style` property writes (which are not governed by `style-src-attr`) and then change the directive to `style-src-attr 'self'`.

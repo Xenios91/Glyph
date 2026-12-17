@@ -14,6 +14,8 @@ name: "CodeQL"
 on:
   push:
     branches: [ "main" ]
+    # Scan release tags too (see RELEASE_READINESS_V0.5.0.md, item 16).
+    tags: [ "v*" ]
   pull_request:
     # The branches below must be a subset of the branches above
     branches: [ "main" ]

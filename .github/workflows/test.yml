@@ -3,6 +3,9 @@ name: Test
 on:
   push:
     branches: [ "main" ]
+    # Run the full suite when a release tag is pushed so a tag never ships
+    # from a commit that was never tested (see RELEASE_READINESS_V0.5.0.md, item 16).
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
 

@@ -107,15 +107,12 @@ class TestSecretsInResponse:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Any,
     ) -> None:
-        """Save a key, then confirm neither plaintext nor ``enc1:`` token leaks."""
-        from app.api.v1.endpoints import config as config_module
+        """Save a key, then confirm neither plaintext nor ``enc1:`` token leaks.
 
-        # Keep the persisted config.yml out of the repo and use a settings mock
-        # for the scalar fields; the LLM upsert/resolve use the real settings so
-        # encryption and decryption are exercised for real.
-        monkeypatch.setattr(config_module, "_CONFIG_FILE", tmp_path / "config.yml")
-        monkeypatch.setattr(config_module, "get_settings", lambda: _settings_mock())
-
+        The save endpoint never writes config.yml, so no file redirection or
+        settings mock is needed; the LLM upsert/resolve use the real settings
+        so encryption and decryption are exercised for real.
+        """
         # 1) Save the key through the real upsert (encrypted at rest).
         async with httpx2.AsyncClient(
             transport=httpx2.ASGITransport(config_client.app),
