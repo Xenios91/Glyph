@@ -556,7 +556,7 @@ class TestScanFunctionBodies:
         """A dangerous-function name inside a quoted string is not a match."""
         func = _make_function(
             "wrapper",
-            ["void", "wrapper()", "{", "log", "=", "\"strcpy failed\";", "}"],
+            ["void", "wrapper()", "{", "log", "=", '"strcpy failed";', "}"],
         )
         results = _scan_function_bodies([func])
         assert not any(r.function_name == "strcpy" for r in results)
@@ -638,6 +638,7 @@ class TestGenerateReport:
         ]
         report = generate_report("test_model", functions)
         assert report.total_found == len(report.results)
+
 
 # ---------------------------------------------------------------------------
 # String literal false positive tests

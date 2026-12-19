@@ -246,9 +246,7 @@ def _match_code_heuristic_ctx(
     return _match_code_heuristic(compiled, code_text)
 
 
-def _match_import_check(
-    compiled: _CompiledSignature, code_text: str, literals: list[str], func_name: str
-) -> bool:
+def _match_import_check(compiled: _CompiledSignature, code_text: str, literals: list[str], func_name: str) -> bool:
     """import_check is reserved; never matches in v1."""
     return False
 
@@ -423,9 +421,7 @@ def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[BehavioralSca
                         entrypoint=func_info.get("lowAddress", "0x0"),
                         mitre_technique=entry.mitre_technique,
                         description=entry.description,
-                        matched_evidence=_extract_evidence(
-                            entry.detection_method, statements, literals, compiled
-                        ),
+                        matched_evidence=_extract_evidence(entry.detection_method, statements, literals, compiled),
                         containing_function_code=format_full_function_code(tokens),
                     )
                 )

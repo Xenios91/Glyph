@@ -43,9 +43,7 @@ def _mock_status(page: Any, status: str) -> None:
     body = _status_envelope(status)
     page.route(
         STATUS_POLL_ROUTE,
-        lambda route: route.fulfill(
-            status=200, content_type="application/json", body=body
-        ),
+        lambda route: route.fulfill(status=200, content_type="application/json", body=body),
     )
 
 
@@ -67,9 +65,7 @@ def _stored_tasks(page: Any) -> list[Any]:
 class TestTaskLifecycle:
     """G1 — status bar task lifecycle."""
 
-    def test_register_task_shows_entry_badge_dot_and_tooltip(
-        self, page: Any, server: Any
-    ) -> None:
+    def test_register_task_shows_entry_badge_dot_and_tooltip(self, page: Any, server: Any) -> None:
         # Arrange: keep the task alive by polling "processing".
         _mock_status(page, "processing")
         _logged_in_home(page)
@@ -94,9 +90,7 @@ class TestTaskLifecycle:
         expect(tooltip.locator(".tooltip-row.is-processing .count")).to_have_text("1")
         expect(tooltip.locator(".tooltip-row.is-total .count")).to_have_text("1")
         expect(tooltip.locator(".tooltip-row.is-uploading .count")).to_have_text("0")
-        expect(tooltip.locator(".tooltip-empty")).to_have_attribute(
-            "style", re.compile(r"display:\s*none")
-        )
+        expect(tooltip.locator(".tooltip-empty")).to_have_attribute("style", re.compile(r"display:\s*none"))
 
         # Open the panel and assert the entry appears with its content.
         page.click("#status-bar-toggle")
@@ -106,9 +100,7 @@ class TestTaskLifecycle:
         expect(entry.locator(".status-entry-file")).to_contain_text("my-task.elf")
         expect(entry.locator(".status-entry-processing")).to_be_visible()
 
-    def test_completed_task_shows_success_toast_with_result_link_and_auto_removes(
-        self, page: Any, server: Any
-    ) -> None:
+    def test_completed_task_shows_success_toast_with_result_link_and_auto_removes(self, page: Any, server: Any) -> None:
         # Arrange: polling reports the terminal "completed" status.
         _mock_status(page, "completed")
         _logged_in_home(page)
@@ -153,9 +145,7 @@ class TestTaskLifecycle:
         # The failed entry also auto-removes.
         expect(page.locator("#entry-fail-uuid")).to_have_count(0, timeout=6000)
 
-    def test_upload_lifecycle_progress_to_processing(
-        self, page: Any, server: Any
-    ) -> None:
+    def test_upload_lifecycle_progress_to_processing(self, page: Any, server: Any) -> None:
         # Arrange
         _mock_status(page, "processing")
         _logged_in_home(page)
@@ -173,18 +163,14 @@ class TestTaskLifecycle:
         expect(page.locator("#status-bar-panel")).to_be_visible()
         expect(page.locator("#status-bar-toggle .badge")).to_have_text("1")
         expect(page.locator("#status-bar-toggle .indicator-dot.is-uploading")).to_have_count(1)
-        expect(
-            page.locator(
-                "#status-bar-toggle .status-bar-tooltip .tooltip-row.is-uploading .count"
-            )
-        ).to_have_text("1")
+        expect(page.locator("#status-bar-toggle .status-bar-tooltip .tooltip-row.is-uploading .count")).to_have_text(
+            "1"
+        )
 
         # Act: progress climbs.
         page.evaluate("(id) => StatusBar.updateUploadProgress(id, 45)", client_id)
         expect(page.locator(f"#percent-{client_id}")).to_have_text("45%")
-        expect(page.locator(f"#progress-fill-{client_id}")).to_have_attribute(
-            "style", re.compile(r"width:\s*45%")
-        )
+        expect(page.locator(f"#progress-fill-{client_id}")).to_have_attribute("style", re.compile(r"width:\s*45%"))
 
         # Act: 100% transitions the entry UI to processing.
         page.evaluate("(id) => StatusBar.updateUploadProgress(id, 100)", client_id)
@@ -261,9 +247,7 @@ class TestPanelAndPersistence:
 
         # Assert: panel hidden, toggle collapsed.
         expect(page.locator("#status-bar-panel")).to_be_hidden()
-        expect(page.locator("#status-bar-toggle")).to_have_attribute(
-            "aria-expanded", "false"
-        )
+        expect(page.locator("#status-bar-toggle")).to_have_attribute("aria-expanded", "false")
 
     def test_empty_state_when_no_tasks(self, page: Any, server: Any) -> None:
         # Arrange
@@ -271,9 +255,9 @@ class TestPanelAndPersistence:
         _logged_in_home(page)
 
         # With no tasks, the tooltip shows the "No active tasks" state.
-        expect(
-            page.locator("#status-bar-toggle .status-bar-tooltip .tooltip-empty")
-        ).to_have_attribute("style", re.compile(r"display:\s*block"))
+        expect(page.locator("#status-bar-toggle .status-bar-tooltip .tooltip-empty")).to_have_attribute(
+            "style", re.compile(r"display:\s*block")
+        )
 
         # Act: register a task, open the panel, then dismiss it.
         page.evaluate("() => StatusBar.registerTask('uuid-e', 'e.elf')")
@@ -286,9 +270,7 @@ class TestPanelAndPersistence:
         expect(empty).to_be_visible(timeout=2000)
         expect(empty).to_have_text("No active tasks")
 
-    def test_task_persists_to_localstorage_and_restores_after_reload(
-        self, page: Any, server: Any
-    ) -> None:
+    def test_task_persists_to_localstorage_and_restores_after_reload(self, page: Any, server: Any) -> None:
         # Arrange: keep the restored task alive via mocked polling.
         _mock_status(page, "processing")
         _logged_in_home(page)
@@ -298,18 +280,12 @@ class TestPanelAndPersistence:
         # localStorage; only uploadComplete() (and removeEntry/restore-cleanup)
         # call _persistTasks(), so the upload flow is the real persistence path.
         client_id = page.evaluate("() => StatusBar.registerUpload('persisted.elf')")
-        page.evaluate(
-            "([cid]) => StatusBar.updateUploadProgress(cid, 100)", [client_id]
-        )
-        page.evaluate(
-            "([cid]) => StatusBar.uploadComplete(cid, 'persist-uuid')", [client_id]
-        )
+        page.evaluate("([cid]) => StatusBar.updateUploadProgress(cid, 100)", [client_id])
+        page.evaluate("([cid]) => StatusBar.uploadComplete(cid, 'persist-uuid')", [client_id])
 
         # Assert: the processing task is written to localStorage.
         tasks = _stored_tasks(page)
-        assert any(
-            t["uuid"] == "persist-uuid" and t["state"] == "processing" for t in tasks
-        )
+        assert any(t["uuid"] == "persist-uuid" and t["state"] == "processing" for t in tasks)
 
         # Act: reload the page.
         page.reload()
@@ -319,14 +295,10 @@ class TestPanelAndPersistence:
         # Restore does not auto-open the panel, so open it to inspect the entry.
         page.click("#status-bar-toggle")
         expect(page.locator("#entry-persist-uuid")).to_be_visible()
-        expect(page.locator("#entry-persist-uuid .status-entry-file")).to_contain_text(
-            "persisted.elf"
-        )
+        expect(page.locator("#entry-persist-uuid .status-entry-file")).to_contain_text("persisted.elf")
         expect(page.locator("#status-bar-toggle .badge")).to_have_text("1")
 
-    def test_stale_upload_client_ids_are_skipped_on_restore(
-        self, page: Any, server: Any
-    ) -> None:
+    def test_stale_upload_client_ids_are_skipped_on_restore(self, page: Any, server: Any) -> None:
         # Arrange: seed a stale client-side upload id into localStorage.
         _logged_in_home(page)
         page.evaluate(

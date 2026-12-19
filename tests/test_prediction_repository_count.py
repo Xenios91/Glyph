@@ -185,9 +185,7 @@ class TestGetPredictionsMetadataPagination:
 
         for uid in (0, 1, 2):
             rows = await PredictionRepository.get_predictions_metadata_for_user(uid)
-            assert [r["task_name"] for r in rows] == [], (
-                f"user {uid} must not see unowned rows in the list"
-            )
+            assert [r["task_name"] for r in rows] == [], f"user {uid} must not see unowned rows in the list"
 
     async def test_list_returns_only_own_rows(self, fresh_predictions_table: Any) -> None:
         """The list query SHOULD return the owner's own rows (and only those)."""
@@ -217,9 +215,7 @@ class TestAvgConfidencePersistence:
         assert rows[0]["task_name"] == "task_conf"
         assert rows[0]["avg_confidence"] == 87.5
 
-    async def test_save_without_avg_confidence_defaults_to_none(
-        self, fresh_predictions_table: Any
-    ) -> None:
+    async def test_save_without_avg_confidence_defaults_to_none(self, fresh_predictions_table: Any) -> None:
         """Legacy-style saves (no confidence) must surface as None, not 0."""
         await _insert_prediction("task_legacy", "model_a", user_id=1)
 
@@ -230,12 +226,8 @@ class TestAvgConfidencePersistence:
 
     async def test_upsert_updates_avg_confidence(self, fresh_predictions_table: Any) -> None:
         """Re-saving the same (task, model, owner) must update the confidence."""
-        await PredictionRepository.save(
-            "task_up", "model_a", [{"functionName": "f1"}], user_id=1, avg_confidence=50.0
-        )
-        await PredictionRepository.save(
-            "task_up", "model_a", [{"functionName": "f1"}], user_id=1, avg_confidence=99.25
-        )
+        await PredictionRepository.save("task_up", "model_a", [{"functionName": "f1"}], user_id=1, avg_confidence=50.0)
+        await PredictionRepository.save("task_up", "model_a", [{"functionName": "f1"}], user_id=1, avg_confidence=99.25)
 
         rows = await PredictionRepository.get_predictions_metadata_for_user(1)
 

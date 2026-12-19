@@ -107,8 +107,7 @@ def _seed_model(data_dir: str, name: str, user_id: int) -> None:
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
         conn.execute(
-            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) "
-            "VALUES (?, ?, x'00', x'00')",
+            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) VALUES (?, ?, x'00', x'00')",
             (name, user_id),
         )
         conn.commit()
@@ -130,12 +129,7 @@ def _model_exists(data_dir: str, name: str) -> bool:
     """Return True when the named model row exists in models.db."""
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
-        return (
-            conn.execute(
-                "SELECT 1 FROM models WHERE model_name = ?", (name,)
-            ).fetchone()
-            is not None
-        )
+        return conn.execute("SELECT 1 FROM models WHERE model_name = ?", (name,)).fetchone() is not None
     finally:
         conn.close()
 
@@ -143,9 +137,7 @@ def _model_exists(data_dir: str, name: str) -> bool:
 class TestModelStatusColumn:
     """R11: the meaningless always-complete STATUS column must be gone."""
 
-    def test_models_table_has_no_status_column(
-        self, page: Any, server: Any, data_dir: str
-    ) -> None:
+    def test_models_table_has_no_status_column(self, page: Any, server: Any, data_dir: str) -> None:
         """The model table renders only the checkbox and MODEL NAME columns."""
         username = register_and_login(page)
         user_id = _user_id(data_dir, username)
@@ -167,9 +159,7 @@ class TestModelStatusColumn:
             expect(row).to_have_count(1)
             expect(row).to_contain_text(model_name)
             # One checkbox cell + one name cell + one chevron cell (R22).
-            assert row.locator("td").count() == 3, (
-                "Model row must contain the checkbox, name, and chevron cells"
-            )
+            assert row.locator("td").count() == 3, "Model row must contain the checkbox, name, and chevron cells"
         finally:
             _delete_model_row(data_dir, model_name)
 
@@ -177,9 +167,7 @@ class TestModelStatusColumn:
 class TestSymbolsDeleteConfirmation:
     """R9: the symbols page single-click delete must require confirmation."""
 
-    def test_symbols_page_delete_requires_confirmation(
-        self, page: Any, server: Any, data_dir: str
-    ) -> None:
+    def test_symbols_page_delete_requires_confirmation(self, page: Any, server: Any, data_dir: str) -> None:
         """Clicking DELETE MODEL opens the styled modal; cancel keeps, confirm deletes."""
         username = register_and_login(page)
         user_id = _user_id(data_dir, username)

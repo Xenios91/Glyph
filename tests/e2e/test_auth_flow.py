@@ -226,9 +226,7 @@ class TestLoginRedirectParam:
         """An absolute cross-origin ?redirect= falls back to the home page."""
         username = self._register(page)
 
-        page.goto(
-            f"{BASE_URL}/login?redirect=https%3A%2F%2Fevil.example.com%2Fphish"
-        )
+        page.goto(f"{BASE_URL}/login?redirect=https%3A%2F%2Fevil.example.com%2Fphish")
         wait_for_login_form(page)
         page.locator("#username").fill(username)
         page.locator("#password").fill("SecurePass123!")

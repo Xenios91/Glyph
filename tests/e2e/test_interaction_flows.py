@@ -56,9 +56,7 @@ class TestConfigSaveInteraction:
         # The displayed value mirrors the (disabled) input value.
         slider_value = slider.get_attribute("value")
         input_value = precision_input.input_value()
-        assert input_value == slider_value, (
-            f"Slider value ({slider_value}) doesn't match input value ({input_value})"
-        )
+        assert input_value == slider_value, f"Slider value ({slider_value}) doesn't match input value ({input_value})"
         label = page.locator("#max-file-size-val").inner_text()
         assert label == f"{slider_value} MB", f"Expected value label '{slider_value} MB', got {label}"
 

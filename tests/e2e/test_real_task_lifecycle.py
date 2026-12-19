@@ -84,8 +84,7 @@ def _seed_binary_functions(data_dir: str, binary_name: str) -> int:
         assert binary_id is not None, f"binary {binary_name!r} not found in {db_path}"
 
         cur.execute(
-            "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) "
-            "VALUES (?, ?, ?, ?)",
+            "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) VALUES (?, ?, ?, ?)",
             (binary_id, "main", "0x401000", _SEEDED_RAW_CODE),
         )
         conn.commit()
@@ -120,7 +119,7 @@ def test_execute_real_task_completes_and_auto_removes(page: Any, server: Any, da
     expect(page.locator("#progress-text")).to_contain_text("Upload complete!", timeout=30000)
     toast = page.locator(".toast-success")
     expect(toast).to_be_visible(timeout=10000)
-    expect(toast).to_contain_text(f"Binary \"{binary_name}\" uploaded successfully")
+    expect(toast).to_contain_text(f'Binary "{binary_name}" uploaded successfully')
     row = page.locator("#binaries-tbody .binary-name").filter(has_text=binary_name)
     expect(row).to_be_visible(timeout=10000)
 

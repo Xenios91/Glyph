@@ -312,11 +312,11 @@ async def general_exception_handler(request: Request, exc: Exception) -> HTMLRes
 
 
 def run() -> None:
-    """Console-script entrypoint that starts the Glyph ASGI server.
+    """Start the Glyph ASGI server.
 
-    Invoked by the ``glyph`` console script declared in ``pyproject.toml``.
-    Host and port can be overridden with the ``GLYPH_HOST`` and ``GLYPH_PORT``
-    environment variables (defaults: ``0.0.0.0`` and ``8000``).
+    Invoked when running ``python main.py``. Host and port can be overridden
+    with the ``GLYPH_HOST`` and ``GLYPH_PORT`` environment variables
+    (defaults: ``0.0.0.0`` and ``8000``).
 
     """
     import os

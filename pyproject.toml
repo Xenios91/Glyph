@@ -1,25 +1,13 @@
+# Glyph is NOT packaged or published to PyPI. This file is intentionally kept
+# minimal: it declares the project's dependencies (for tooling that reads
+# [project] dependencies) plus tool configuration. Install for development
+# with `pip install -r requirements-dev.txt` (see README/CONTRIBUTING) and run
+# the app directly with `python main.py` or `uvicorn main:app`.
 [project]
 name = "glyph"
-dynamic = ["version"]
+version = "0.5.0"
 description = "Architecture-independent binary analysis tool using NLP for function fingerprinting"
-readme = "README.md"
-license = {file = "license.md"}
 requires-python = ">=3.11"
-authors = [
-    {name = "Glyph Team"}
-]
-keywords = ["binary-analysis", "malware", "reversing", "nlp", "machine-learning", "ghidra"]
-classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Intended Audience :: Information Technology",
-    "License :: Other Licensing",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Topic :: Security",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
-]
 
 dependencies = [
     "fastapi>=0.138.0",
@@ -70,30 +58,6 @@ test = [
     "pytest-timeout>=2.1.0",
     "pytest-cov>=5.0.0",
 ]
-
-[project.urls]
-Homepage = "https://github.com/Xenios91/Glyph"
-Repository = "https://github.com/Xenios91/Glyph"
-Documentation = "https://github.com/Xenios91/Glyph/tree/main/docs"
-Issues = "https://github.com/Xenios91/Glyph/issues"
-
-[project.scripts]
-glyph = "main:run"
-
-[build-system]
-requires = ["setuptools>=75.0", "wheel"]
-build-backend = "setuptools.build_meta"
-
-[tool.setuptools]
-package-dir = {app = "app"}
-py-modules = ["main"]
-
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["app", "app.*"]
-
-[tool.setuptools.dynamic]
-version = {attr = "app._version.__version__"}
 
 # Ruff configuration
 [tool.ruff]

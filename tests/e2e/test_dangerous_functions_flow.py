@@ -72,8 +72,7 @@ def _seed_model(data_dir: str, name: str, user_id: int) -> None:
     conn = _db(data_dir, "models.db")
     try:
         conn.execute(
-            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) "
-            "VALUES (?, ?, x'00', x'00')",
+            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) VALUES (?, ?, x'00', x'00')",
             (name, user_id),
         )
         conn.commit()
@@ -87,8 +86,7 @@ def _seed_functions(data_dir: str, model_name: str, user_id: int, bodies: dict[s
     try:
         for function_name, body in bodies.items():
             conn.execute(
-                "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) "
-                "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) VALUES (?, ?, ?, ?, ?)",
                 (model_name, user_id, function_name, "0x401000", body),
             )
         conn.commit()
@@ -96,9 +94,7 @@ def _seed_functions(data_dir: str, model_name: str, user_id: int, bodies: dict[s
         conn.close()
 
 
-def _seed_prediction(
-    data_dir: str, task_name: str, model_name: str, user_id: int, functions: dict[str, str]
-) -> None:
+def _seed_prediction(data_dir: str, task_name: str, model_name: str, user_id: int, functions: dict[str, str]) -> None:
     """Insert a user-owned prediction whose joblib payload holds the functions."""
     payload = [
         {"functionName": function_name, "lowAddress": "0x401000", "tokens": body}
@@ -123,15 +119,13 @@ def _seed_binary(data_dir: str, user_id: int, name: str, functions: dict[str, st
     conn = _db(data_dir, "binaries.db")
     try:
         cursor = conn.execute(
-            "INSERT INTO binaries (name, file_path, file_size, mime_type, uploaded_by) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO binaries (name, file_path, file_size, mime_type, uploaded_by) VALUES (?, ?, ?, ?, ?)",
             (name, f"/tmp/glyph-e2e-{name}", 100, "application/octet-stream", user_id),
         )
         binary_id = int(cursor.lastrowid or 0)
         for function_name, body in functions.items():
             conn.execute(
-                "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) VALUES (?, ?, ?, ?)",
                 (binary_id, function_name, "0x401000", body),
             )
         conn.commit()
@@ -235,9 +229,7 @@ def seeded(page: Any, data_dir: str) -> dict[str, Any]:
         big_model,
         user_id,
         {
-            f"fn_loop_{index:02d}": (
-                f"undefined fn_loop_{index:02d}(void) {{ char cmd[64]; system(cmd); return 0; }}"
-            )
+            f"fn_loop_{index:02d}": (f"undefined fn_loop_{index:02d}(void) {{ char cmd[64]; system(cmd); return 0; }}")
             for index in range(BIG_MODEL_FUNCTION_COUNT)
         },
     )
@@ -293,8 +285,7 @@ def _run_scan(page: Any, expected_total: int) -> None:
 
 def _severity_counts(page: Any) -> dict[str, int]:
     return {
-        key: int(page.locator(f"#{key}-count").inner_text())
-        for key in ("critical", "high", "medium", "low", "total")
+        key: int(page.locator(f"#{key}-count").inner_text()) for key in ("critical", "high", "medium", "low", "total")
     }
 
 
@@ -325,9 +316,7 @@ def _visible_rows(page: Any) -> list[list[str]]:
 class TestDangerousFunctionsFlow:
     """Full pipeline: seeded target -> UI scan -> rendered results."""
 
-    def test_s1_scan_clean_model_shows_no_findings(
-        self, page: Any, server: Any, seeded: dict[str, Any]
-    ) -> None:
+    def test_s1_scan_clean_model_shows_no_findings(self, page: Any, server: Any, seeded: dict[str, Any]) -> None:
         """A model whose functions call nothing dangerous yields zero findings."""
         _open_scanner_page(page)
         _select_target(page, "model", seeded["clean_model"])
@@ -358,9 +347,7 @@ class TestDangerousFunctionsFlow:
         # so Playwright's inner_text() returns the upper-cased form.
         assert rows[0][2].lower() == "critical"
 
-    def test_s3_scan_prediction_detects_findings(
-        self, page: Any, server: Any, seeded: dict[str, Any]
-    ) -> None:
+    def test_s3_scan_prediction_detects_findings(self, page: Any, server: Any, seeded: dict[str, Any]) -> None:
         """A prediction task scan reports the dangerous calls in its functions."""
         _open_scanner_page(page)
         _select_target(page, "prediction", seeded["task_name"])
@@ -374,9 +361,7 @@ class TestDangerousFunctionsFlow:
         assert [row[0] for row in rows] == ["system", "chmod"]
         assert [row[1] for row in rows] == ["fn_sys", "fn_perm"]
 
-    def test_s4_finding_row_opens_context_modal(
-        self, page: Any, server: Any, seeded: dict[str, Any]
-    ) -> None:
+    def test_s4_finding_row_opens_context_modal(self, page: Any, server: Any, seeded: dict[str, Any]) -> None:
         """Clicking a findings row opens the context modal with full details."""
         _open_scanner_page(page)
         _select_target(page, "model", seeded["modal_model"])

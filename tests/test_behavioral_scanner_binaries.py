@@ -202,8 +202,7 @@ class TestFixtureIntegrity:
         c_names = set(_C_FUNC_DEF_RE.findall(source))
         json_names = {func["functionName"] for func in load_functions(name)}
         assert c_names == json_names, (
-            f"{name}: C definitions {sorted(c_names)} != JSON "
-            f"functionNames {sorted(json_names)}"
+            f"{name}: C definitions {sorted(c_names)} != JSON functionNames {sorted(json_names)}"
         )
 
     @pytest.mark.parametrize("name", sorted(VULNERABLE))
@@ -257,9 +256,7 @@ class TestScannerLevel:
         assert result.entrypoint == by_name[containing]["lowAddress"]
         # Evidence and full-function code must be populated.
         assert result.matched_evidence, f"{name}: matched_evidence is empty"
-        assert result.containing_function_code, (
-            f"{name}: containing_function_code is empty"
-        )
+        assert result.containing_function_code, f"{name}: containing_function_code is empty"
 
     def test_funcptr_remote_pointer_assignment(self) -> None:
         """CreateRemoteThread via '= CreateRemoteThread' (no call) is detected."""
@@ -268,9 +265,7 @@ class TestScannerLevel:
         assert results[0].signature_id == "BEHAV-010"
         assert results[0].containing_function == "spawn_thread"
         # Document that the fixture contains no "CreateRemoteThread(" call.
-        joined = " ".join(
-            " ".join(func["tokenList"]) for func in load_functions("funcptr_remote")
-        )
+        joined = " ".join(" ".join(func["tokenList"]) for func in load_functions("funcptr_remote"))
         assert "CreateRemoteThread(" not in joined
 
     def test_string_fp_control_zero_findings(self) -> None:
@@ -293,8 +288,16 @@ class TestScannerLevel:
                 "functionName": "system",
                 "lowAddress": "0x402000",
                 "tokenList": [
-                    "int", "system(char", "const", "*", "cmd)", "{",
-                    "system(cmd);", "return", "0;", "}",
+                    "int",
+                    "system(char",
+                    "const",
+                    "*",
+                    "cmd)",
+                    "{",
+                    "system(cmd);",
+                    "return",
+                    "0;",
+                    "}",
                 ],
             }
         ]
@@ -327,14 +330,13 @@ class TestScannerLevel:
         main, fn1, fn2, fn3 = CALL_CHAINS[name]
         assert fn3 == containing
         results = scan_functions(load_functions(name))
-        assert any(
-            r.signature_id == signature_id and r.containing_function == fn3
-            for r in results
-        ), f"{name}: sink {signature_id} not attributed to {fn3}"
+        assert any(r.signature_id == signature_id and r.containing_function == fn3 for r in results), (
+            f"{name}: sink {signature_id} not attributed to {fn3}"
+        )
         # The sink must NOT be attributed to any outer frame.
-        assert all(
-            r.containing_function not in (main, fn1, fn2) for r in results
-        ), f"{name}: finding attributed to an outer frame"
+        assert all(r.containing_function not in (main, fn1, fn2) for r in results), (
+            f"{name}: finding attributed to an outer frame"
+        )
 
     def test_report_aggregation_all_vulnerable(self) -> None:
         """generate_report() over all 7 vulnerable binaries aggregates right."""

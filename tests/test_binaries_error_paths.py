@@ -287,7 +287,9 @@ class TestUploadBinaryMimeTypeValidation:
             patch("app.services.binary_upload_service.get_settings", return_value=settings),
             patch("app.services.binary_upload_service.magic") as mock_magic,
             patch.object(BinaryUploadService, "check_disk_space"),
-            patch.object(binary_upload_service.BinaryRepository, "save_binary", new=AsyncMock(return_value=7)) as mock_save,
+            patch.object(
+                binary_upload_service.BinaryRepository, "save_binary", new=AsyncMock(return_value=7)
+            ) as mock_save,
         ):
             mock_magic.from_buffer.return_value = "application/octet-stream"
             binary_id, _file_path = await BinaryUploadService().upload_binary(

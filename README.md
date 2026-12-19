@@ -119,7 +119,7 @@ source glyph_venv/bin/activate  # On Windows: glyph_venv\Scripts\activate
 ### 4. Install Dependencies
 
 ```bash
-pip install .
+pip install -r requirements.txt
 ```
 
 > **Note:** PyGhidra (used for Ghidra decompilation) is not included in the base install. Install it separately, e.g. `pip install pyghidra`, before running analysis.

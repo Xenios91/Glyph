@@ -70,6 +70,8 @@ class Model(Base, TimestampMixin):
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     model_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     label_encoder_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
 class Prediction(Base, TimestampMixin):
     """Model representing a prediction task in the database.
 
@@ -103,9 +105,7 @@ class Prediction(Base, TimestampMixin):
     # user_id means unowned/legacy rows are not part of the unique index (SQLite
     # treats NULLs as distinct), which is acceptable because the API always saves
     # with a real owner id.
-    __table_args__ = (
-        UniqueConstraint("task_name", "model_name", "user_id", name="uq_predictions_task_model_user"),
-    )
+    __table_args__ = (UniqueConstraint("task_name", "model_name", "user_id", name="uq_predictions_task_model_user"),)
 
 
 class Function(Base, TimestampMixin):
@@ -327,6 +327,8 @@ class BehavioralScanReport(Base, TimestampMixin):
     medium_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     low_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     results_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+
+
 class LLMUserConfig(Base, TimestampMixin):
     """Per-user LLM endpoint configuration.
 

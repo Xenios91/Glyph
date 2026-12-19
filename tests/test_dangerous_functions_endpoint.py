@@ -1652,9 +1652,7 @@ class TestTaintBatchAnalysisEndpoint:
                 new_callable=AsyncMock,
                 return_value=[success_result, error_result],
             ) as mock_analyze_many,
-            patch(
-                "app.api.v1.endpoints.dangerous_functions.ScanReportRepository"
-            ) as mock_repo,
+            patch("app.api.v1.endpoints.dangerous_functions.ScanReportRepository") as mock_repo,
         ):
             mock_repo.update_taint_results = AsyncMock(return_value=True)
             response = dangerous_functions_client.post(
@@ -1793,9 +1791,7 @@ class TestTaintBatchAnalysisEndpoint:
                 new_callable=AsyncMock,
                 return_value=[self._make_result()],
             ),
-            patch(
-                "app.api.v1.endpoints.dangerous_functions.ScanReportRepository"
-            ) as mock_repo,
+            patch("app.api.v1.endpoints.dangerous_functions.ScanReportRepository") as mock_repo,
         ):
             mock_repo.update_taint_results = AsyncMock(side_effect=SQLAlchemyError("boom"))
             response = dangerous_functions_client.post(
@@ -1848,9 +1844,7 @@ class TestTaintBatchAnalysisEndpoint:
 
         with patch("app.api.v1.endpoints.dangerous_functions.ScanReportRepository") as mock_repo:
             mock_repo.get_report = AsyncMock(return_value=row)
-            response = dangerous_functions_client.get(
-                "/dangerous-functions/scan-results?target_name=test.bin"
-            )
+            response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=test.bin")
 
         assert response.status_code == 200
         payload = response.json()["data"]
@@ -1921,9 +1915,7 @@ class TestOwnershipScoping:
         """The owner can retrieve their own stored report."""
         self._scan_as_user(dangerous_functions_client, user_id=1)
 
-        set_dependency_override(
-            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1)
-        )
+        set_dependency_override(dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1))
         response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
         assert response.status_code == 200
         payload = response.json()["data"]
@@ -1937,9 +1929,7 @@ class TestOwnershipScoping:
         """A different user cannot retrieve another user's stored report."""
         self._scan_as_user(dangerous_functions_client, user_id=1)
 
-        set_dependency_override(
-            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2)
-        )
+        set_dependency_override(dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2))
         response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
         assert response.status_code == 200
         body = response.json()
@@ -1952,9 +1942,7 @@ class TestOwnershipScoping:
         """A different user cannot delete another user's stored report."""
         self._scan_as_user(dangerous_functions_client, user_id=1)
 
-        set_dependency_override(
-            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2)
-        )
+        set_dependency_override(dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2))
         response = dangerous_functions_client.request(
             "DELETE", "/dangerous-functions/scan-results?target_name=shared_target"
         )
@@ -1962,9 +1950,7 @@ class TestOwnershipScoping:
         assert response.json()["data"] == "not_found"
 
         # The owner's report must still be intact.
-        set_dependency_override(
-            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1)
-        )
+        set_dependency_override(dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1))
         response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
         assert response.json()["data"] is not None
 
@@ -1974,9 +1960,7 @@ class TestOwnershipScoping:
         """The owner can delete their own stored report."""
         self._scan_as_user(dangerous_functions_client, user_id=1)
 
-        set_dependency_override(
-            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1)
-        )
+        set_dependency_override(dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1))
         response = dangerous_functions_client.request(
             "DELETE", "/dangerous-functions/scan-results?target_name=shared_target"
         )
@@ -1993,14 +1977,10 @@ class TestOwnershipScoping:
         self._scan_as_user(dangerous_functions_client, user_id=2)
 
         # User 2 sees the report; user 1 does not.
-        set_dependency_override(
-            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2)
-        )
+        set_dependency_override(dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=2))
         response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
         assert response.json()["data"] is not None
 
-        set_dependency_override(
-            dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1)
-        )
+        set_dependency_override(dangerous_functions_client, get_current_active_user, lambda: make_mock_user(user_id=1))
         response = dangerous_functions_client.get("/dangerous-functions/scan-results?target_name=shared_target")
         assert response.json()["data"] is None

@@ -192,9 +192,7 @@ class TestApiKeyEncryption:
         try:
             from sqlalchemy import select
 
-            raw = (
-                await session.execute(select(LLMUserConfig).where(LLMUserConfig.user_id == 1))
-            ).scalar_one()
+            raw = (await session.execute(select(LLMUserConfig).where(LLMUserConfig.user_id == 1))).scalar_one()
         finally:
             await session.close()
         assert raw.api_key.startswith("enc1:")

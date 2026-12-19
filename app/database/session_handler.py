@@ -221,9 +221,7 @@ _PREDICTION_COUNT_COLUMNS: tuple[tuple[str, str, str], ...] = (
 
 # (table_name, column_name, sql_type) for the denormalized average-confidence
 # column added after the lightweight-list feature.
-_PREDICTION_CONFIDENCE_COLUMNS: tuple[tuple[str, str, str], ...] = (
-    ("predictions", "avg_confidence", "FLOAT"),
-)
+_PREDICTION_CONFIDENCE_COLUMNS: tuple[tuple[str, str, str], ...] = (("predictions", "avg_confidence", "FLOAT"),)
 
 
 async def _ensure_prediction_count_columns(engine: AsyncEngine) -> None:
@@ -250,9 +248,7 @@ async def _ensure_prediction_confidence_columns(engine: AsyncEngine) -> None:
 
 # (table_name, column_name, sql_type) for the batch taint-analysis results
 # column added after the initial scan_reports schema.
-_TAINT_JSON_COLUMNS: tuple[tuple[str, str, str], ...] = (
-    ("scan_reports", "taint_json", "TEXT NOT NULL DEFAULT '[]'"),
-)
+_TAINT_JSON_COLUMNS: tuple[tuple[str, str, str], ...] = (("scan_reports", "taint_json", "TEXT NOT NULL DEFAULT '[]'"),)
 
 
 async def _ensure_taint_json_columns(engine: AsyncEngine) -> None:

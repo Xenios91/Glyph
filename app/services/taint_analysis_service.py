@@ -555,9 +555,7 @@ class TaintAnalysisService:
             results.append(
                 TaintAnalysisService._finding_result(
                     base,
-                    user_impacted=bool(
-                        cached["entry_points_reaching_sink"] or cached["input_receivers_reaching_sink"]
-                    ),
+                    user_impacted=bool(cached["entry_points_reaching_sink"] or cached["input_receivers_reaching_sink"]),
                     total_tainted_callers=cached["total_tainted_callers"],
                     entry_points_reaching_sink=cached["entry_points_reaching_sink"],
                     input_receivers_reaching_sink=cached["input_receivers_reaching_sink"],

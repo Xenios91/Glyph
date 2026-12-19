@@ -898,9 +898,7 @@ class TestPredictionsRouter:
         assert [item["task_name"] for item in data["items"]] == ["t11", "t12"]
 
     @patch("app.api.v1.endpoints.predictions.PredictionService")
-    def test_get_predictions_list_includes_avg_confidence(
-        self, mock_pred_repo: Any, predictions_client: Any
-    ) -> None:
+    def test_get_predictions_list_includes_avg_confidence(self, mock_pred_repo: Any, predictions_client: Any) -> None:
         """List items must expose avg_confidence (null for legacy rows)."""
         mock_pred_repo.get_predictions_list = AsyncMock(
             return_value=(

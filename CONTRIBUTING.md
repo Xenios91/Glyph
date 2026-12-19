@@ -45,8 +45,8 @@ This project follows a standard code of conduct. By participating, you are expec
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
-# Install dependencies
-pip install .[dev]
+# Install dependencies (runtime + development tools)
+pip install -r requirements-dev.txt
 
 # Install pre-commit hooks
 pre-commit install

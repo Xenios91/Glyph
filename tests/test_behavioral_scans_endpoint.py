@@ -755,9 +755,7 @@ class TestDeleteScanResultsEndpoint:
             raise HTTPException(status_code=401, detail="Not authenticated")
 
         set_dependency_override(behavioral_scans_client, get_current_active_user, raise_unauthenticated)
-        response = behavioral_scans_client.request(
-            "DELETE", "/behavioral-scans/scan-results?target_name=test_model"
-        )
+        response = behavioral_scans_client.request("DELETE", "/behavioral-scans/scan-results?target_name=test_model")
         assert response.status_code == 401
 
     def test_delete_scan_results_missing_target_name(self, behavioral_scans_client: Any) -> None:
@@ -830,9 +828,7 @@ class TestOwnershipScoping:
 
         assert response.status_code == 200
 
-    def test_owner_can_read_own_report(
-        self, behavioral_scans_client: Any, fresh_behavioral_report_table: None
-    ) -> None:
+    def test_owner_can_read_own_report(self, behavioral_scans_client: Any, fresh_behavioral_report_table: None) -> None:
         """The owner can retrieve their own stored report."""
         self._scan_as_user(behavioral_scans_client, user_id=1)
 
@@ -864,9 +860,7 @@ class TestOwnershipScoping:
         self._scan_as_user(behavioral_scans_client, user_id=1)
 
         set_dependency_override(behavioral_scans_client, get_current_active_user, lambda: make_mock_user(user_id=2))
-        response = behavioral_scans_client.request(
-            "DELETE", "/behavioral-scans/scan-results?target_name=shared_target"
-        )
+        response = behavioral_scans_client.request("DELETE", "/behavioral-scans/scan-results?target_name=shared_target")
         assert response.status_code == 200
         assert response.json()["data"] == "not_found"
 
@@ -882,9 +876,7 @@ class TestOwnershipScoping:
         self._scan_as_user(behavioral_scans_client, user_id=1)
 
         set_dependency_override(behavioral_scans_client, get_current_active_user, lambda: make_mock_user(user_id=1))
-        response = behavioral_scans_client.request(
-            "DELETE", "/behavioral-scans/scan-results?target_name=shared_target"
-        )
+        response = behavioral_scans_client.request("DELETE", "/behavioral-scans/scan-results?target_name=shared_target")
         assert response.status_code == 200
         assert response.json()["data"] == "deleted"
 

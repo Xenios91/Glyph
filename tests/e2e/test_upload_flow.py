@@ -175,8 +175,7 @@ class TestUploadInlineErrors:
 
         # A valid file clears the error state; the upload then starts.
         page.locator("#upload-binary").set_input_files(
-            {"name": "sample.bin", "mimeType": "application/octet-stream",
-             "buffer": _SAMPLE_ELF}
+            {"name": "sample.bin", "mimeType": "application/octet-stream", "buffer": _SAMPLE_ELF}
         )
 
         drop_zone = page.locator("#drop-zone")
@@ -199,8 +198,7 @@ class TestUploadUnloadGuard:
         page.route("**/api/v1/binaries/uploadBinary", lambda route: None)
 
         page.locator("#upload-binary").set_input_files(
-            {"name": "slow.bin", "mimeType": "application/octet-stream",
-             "buffer": b"\x7fELF" + b"\x00" * 64}
+            {"name": "slow.bin", "mimeType": "application/octet-stream", "buffer": b"\x7fELF" + b"\x00" * 64}
         )
         page.wait_for_selector("#upload-progress", state="visible")
 

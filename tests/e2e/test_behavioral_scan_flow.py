@@ -35,13 +35,13 @@ from tests.e2e.utils import BASE_URL, register_and_login
 BENIGN_BODY = "int main() { return 0; }"
 
 # Functions whose bodies trigger specific behavioral signatures.
-SYSTEM_BODY = "int run_cmd() { system(\"cmd\"); return 0; }"
-EXECVE_BODY = "int spawn() { char *args[] = {\"sh\", 0}; execve(\"/bin/sh\", args, 0); return 0; }"
-PASSWD_BODY = "char *read_pass() { return \"/etc/passwd\"; }"
+SYSTEM_BODY = 'int run_cmd() { system("cmd"); return 0; }'
+EXECVE_BODY = 'int spawn() { char *args[] = {"sh", 0}; execve("/bin/sh", args, 0); return 0; }'
+PASSWD_BODY = 'char *read_pass() { return "/etc/passwd"; }'
 VIRTALLOC_BODY = "void *alloc_mem() { return VirtualAlloc(0, 0x1000, 4, 4); }"
 XOR_BODY = "int decode(unsigned char *buf, int n) { for (int i = 0; i < n; i++) { buf[i] ^= 0x5A; } return n; }"
 THREAD_PTR_BODY = "void start_thread(void) { CreateThread_t fp = CreateThread; fp(0, 0, 0, 0); }"
-HEXSTR_BODY = "char *obf() { return \"\\x41\\x42\\x43\\x44\\x45\"; }"
+HEXSTR_BODY = 'char *obf() { return "\\x41\\x42\\x43\\x44\\x45"; }'
 
 # Binary: one function per signature (8 distinct findings).
 BINARY_FUNCTIONS: dict[str, str] = {
@@ -112,8 +112,7 @@ def _seed_model(data_dir: str, name: str, user_id: int) -> None:
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
         conn.execute(
-            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) "
-            "VALUES (?, ?, x'00', x'00')",
+            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) VALUES (?, ?, x'00', x'00')",
             (name, user_id),
         )
         conn.commit()
@@ -121,15 +120,12 @@ def _seed_model(data_dir: str, name: str, user_id: int) -> None:
         conn.close()
 
 
-def _seed_function(
-    data_dir: str, model_name: str, function_name: str, body: str, user_id: int
-) -> None:
+def _seed_function(data_dir: str, model_name: str, function_name: str, body: str, user_id: int) -> None:
     """Insert a user-owned function row with the given token body."""
     conn = sqlite3.connect(Path(data_dir) / "functions.db")
     try:
         conn.execute(
-            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) VALUES (?, ?, ?, ?, ?)",
             (model_name, user_id, function_name, "0x401000", body),
         )
         conn.commit()
@@ -137,18 +133,13 @@ def _seed_function(
         conn.close()
 
 
-def _seed_prediction(
-    data_dir: str, task_name: str, model_name: str, functions: dict[str, str], user_id: int
-) -> None:
+def _seed_prediction(data_dir: str, task_name: str, model_name: str, functions: dict[str, str], user_id: int) -> None:
     """Insert a user-owned prediction whose data holds the given functions.
 
     ``functions_data`` is a joblib-dumped list of plain dicts (builtins only),
     which the secure deserializer accepts.
     """
-    payload = [
-        {"functionName": fn, "lowAddress": "0x401000", "tokens": body}
-        for fn, body in functions.items()
-    ]
+    payload = [{"functionName": fn, "lowAddress": "0x401000", "tokens": body} for fn, body in functions.items()]
     buf = io.BytesIO()
     joblib.dump(payload, buf)
     conn = sqlite3.connect(Path(data_dir) / "predictions.db")
@@ -176,15 +167,13 @@ def _seed_binary(data_dir: str, username: str, name: str, functions: dict[str, s
     conn = sqlite3.connect(Path(data_dir) / "binaries.db")
     try:
         cur = conn.execute(
-            "INSERT INTO binaries (name, file_path, file_size, mime_type, uploaded_by) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO binaries (name, file_path, file_size, mime_type, uploaded_by) VALUES (?, ?, ?, ?, ?)",
             (name, "/tmp/bscan-seeded.bin", 100, "application/octet-stream", user_id),
         )
         binary_id = int(cur.lastrowid)
         for fn, body in functions.items():
             conn.execute(
-                "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) VALUES (?, ?, ?, ?)",
                 (binary_id, fn, "0x401000", body),
             )
         conn.commit()

@@ -319,9 +319,7 @@ async def get_scan_results(
 @router.delete(
     "/scan-results",
     summary="Delete the stored behavioral scan report for a target",
-    description=(
-        "Remove the persisted behavioral scan report for the given target name."
-    ),
+    description=("Remove the persisted behavioral scan report for the given target name."),
 )
 async def delete_scan_results(
     request: Request,

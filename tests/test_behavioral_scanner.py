@@ -378,7 +378,7 @@ class TestScanFunctions:
         """A function with a VMware string literal is detected (BEHAV-005)."""
         func = _make_function(
             "probe_vm",
-            tokens=['void', 'probe_vm()', '{', 'char', '*v', '=', '"VMware, Inc.";', '}'],
+            tokens=["void", "probe_vm()", "{", "char", "*v", "=", '"VMware, Inc.";', "}"],
         )
         results = scan_functions([func])
         assert any(r.signature_id == "BEHAV-005" for r in results)
@@ -397,7 +397,9 @@ class TestScanFunctions:
         functions = [
             _make_function("f1", tokens=["void", "f1()", "{", "IsDebuggerPresent();", "}"]),  # BEHAV-001 Critical
             _make_function("f2", tokens=["void", "f2()", "{", 'printf("VMware");', "}"]),  # BEHAV-005 Medium
-            _make_function("f3", tokens=["void", "f3()", "{", "WriteProcessMemory(h, a, b, c, d, e);", "}"]),  # BEHAV-009 Critical
+            _make_function(
+                "f3", tokens=["void", "f3()", "{", "WriteProcessMemory(h, a, b, c, d, e);", "}"]
+            ),  # BEHAV-009 Critical
         ]
         results = scan_functions(functions)
         ids = {r.signature_id for r in results}

@@ -800,9 +800,7 @@ class TestSsrfGuardMapping:
         assert result.error == "Endpoint host is not a public address"
         assert client.calls == []
 
-    async def test_analyze_findings_fails_fast_on_non_public(
-        self, monkeypatch: Any, _rejecting_guard: Any
-    ) -> None:
+    async def test_analyze_findings_fails_fast_on_non_public(self, monkeypatch: Any, _rejecting_guard: Any) -> None:
         """A batch fails fast: the guard raises before any request is scheduled."""
         client = FakeClient(response=FakeResponse(200, OK_BODY))
         _patch_client(monkeypatch, client)

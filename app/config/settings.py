@@ -82,8 +82,8 @@ class GlyphSettings(BaseSettings):
         description=(
             "Fernet key for encrypting per-user LLM API keys at rest. Must be a "
             "32-byte URL-safe base64 string (generate with: "
-            "python -c \"from cryptography.fernet import Fernet; "
-            "print(Fernet.generate_key().decode())\"). Must be changed in production."
+            'python -c "from cryptography.fernet import Fernet; '
+            'print(Fernet.generate_key().decode())"). Must be changed in production.'
         ),
     )
     access_token_expire_minutes: int = Field(default=15)
@@ -202,8 +202,8 @@ def _validate_production_settings(settings: GlyphSettings) -> None:
             raise RuntimeError(
                 "Secret cipher key must be changed from its default value in production. "
                 "Set GLYPH_SECRET_CIPHER_KEY to a Fernet key (see "
-                "python -c \"from cryptography.fernet import Fernet; "
-                "print(Fernet.generate_key().decode())\").",
+                'python -c "from cryptography.fernet import Fernet; '
+                'print(Fernet.generate_key().decode())").',
             )
         else:
             logger.warning(
@@ -221,8 +221,7 @@ def _validate_production_settings(settings: GlyphSettings) -> None:
                 "disabling authentication and authorization. Refusing to start.",
             )
             raise RuntimeError(
-                "auth_enabled must be True in production. "
-                "Set GLYPH_AUTH_ENABLED=true or auth_enabled in config.yml.",
+                "auth_enabled must be True in production. Set GLYPH_AUTH_ENABLED=true or auth_enabled in config.yml.",
             )
         else:
             logger.warning(

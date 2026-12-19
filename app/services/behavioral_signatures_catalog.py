@@ -272,8 +272,7 @@ _NETWORK_C2: list[BehavioralSignatureEntry] = [
         detection_method="string_pattern",
         patterns=(r"https?://|\b(?:\d{1,3}\.){3}\d{1,3}\b",),
         description=(
-            "Contains hardcoded IP addresses or http(s) URLs. Often indicates a "
-            "hardcoded command-and-control endpoint."
+            "Contains hardcoded IP addresses or http(s) URLs. Often indicates a hardcoded command-and-control endpoint."
         ),
         mitre_technique="T1071",
     ),
@@ -457,7 +456,7 @@ _COMMAND_EXECUTION: list[BehavioralSignatureEntry] = [
         detection_method="code_heuristic",
         patterns=(r"(?:\\x[0-9a-fA-F]{2}){4,}",),
         description=(
-            "Contains a run of hex-escaped bytes (e.g. \"\\x41\\x42\\x43\\x44\"), "
+            'Contains a run of hex-escaped bytes (e.g. "\\x41\\x42\\x43\\x44"), '
             "a common way to obfuscate strings such as C2 addresses or commands "
             "from static analysis."
         ),
@@ -499,9 +498,7 @@ _OBFUSCATION_ANTI_ANALYSIS: list[BehavioralSignatureEntry] = [
         category="Obfuscation / Anti-Analysis",
         severity="Critical",
         detection_method="string_pattern",
-        patterns=(
-            r"powershell\s+-enc|cmd\s+/c|rundll32|regsvr32\s+/s\s+/u\s+/i|certutil\s+-decode",
-        ),
+        patterns=(r"powershell\s+-enc|cmd\s+/c|rundll32|regsvr32\s+/s\s+/u\s+/i|certutil\s+-decode",),
         description=(
             "References encoded or indirect command execution strings (e.g., "
             "powershell -enc, cmd /c, rundll32, regsvr32, certutil -decode). A "
@@ -533,9 +530,7 @@ _ALL_ENTRIES: Final[list[BehavioralSignatureEntry]] = (
 # Names and signature ids are unique across the catalog, so a plain
 # comprehension yields the same mapping as the previous setdefault loop.
 SIGNATURE_LOOKUP: Final[dict[str, BehavioralSignatureEntry]] = {
-    key: entry
-    for entry in _ALL_ENTRIES
-    for key in (entry.name.lower(), entry.signature_id.lower())
+    key: entry for entry in _ALL_ENTRIES for key in (entry.name.lower(), entry.signature_id.lower())
 }
 
 # Category -> list of entries

@@ -50,8 +50,7 @@ class TestFullSuccessfulUpload:
 
         # Act: select a valid ELF file (triggers upload automatically via change event)
         page.locator("#upload-binary").set_input_files(
-            {"name": "sample.bin", "mimeType": "application/octet-stream",
-             "buffer": _SAMPLE_ELF}
+            {"name": "sample.bin", "mimeType": "application/octet-stream", "buffer": _SAMPLE_ELF}
         )
 
         # Assert: progress bar becomes visible
@@ -68,7 +67,7 @@ class TestFullSuccessfulUpload:
         # Assert: success toast appears (800ms after "Upload complete!")
         toast = page.locator(".toast-success")
         expect(toast).to_be_visible(timeout=10000)
-        expect(toast).to_contain_text(f"Binary \"{binary_name}\" uploaded successfully")
+        expect(toast).to_contain_text(f'Binary "{binary_name}" uploaded successfully')
 
         # Assert: list reloaded with a new row for the uploaded binary
         row = page.locator("#binaries-tbody .binary-name").filter(has_text=binary_name)
@@ -90,8 +89,7 @@ class TestUploadCancelAndOversized:
 
         # Act: start an upload that will be held in-flight
         page.locator("#upload-binary").set_input_files(
-            {"name": "slow.bin", "mimeType": "application/octet-stream",
-             "buffer": b"\x7fELF" + b"\x00" * 64}
+            {"name": "slow.bin", "mimeType": "application/octet-stream", "buffer": b"\x7fELF" + b"\x00" * 64}
         )
         page.wait_for_selector("#upload-progress", state="visible", timeout=5000)
 
@@ -154,8 +152,7 @@ class TestUploadCancelAndOversized:
         # Act: select a file that exceeds the 1 MB limit
         oversized_buffer = b"\x00" * (2 * 1024 * 1024)  # 2 MB
         page.locator("#upload-binary").set_input_files(
-            {"name": "big.bin", "mimeType": "application/octet-stream",
-             "buffer": oversized_buffer}
+            {"name": "big.bin", "mimeType": "application/octet-stream", "buffer": oversized_buffer}
         )
 
         # Assert: error message shows the limit exceeded message
@@ -164,8 +161,9 @@ class TestUploadCancelAndOversized:
         expect(error).to_contain_text("exceeds the 1 MB upload limit")
 
         # Assert: no upload was started (progress stays hidden)
-        assert not page.locator("#upload-progress").is_visible(), \
+        assert not page.locator("#upload-progress").is_visible(), (
             "Progress should remain hidden when the file exceeds the size limit"
+        )
 
         # Cleanup
         page.unroute("**/binary-library")

@@ -30,8 +30,9 @@ def _fake_getaddrinfo(ip: str) -> Any:
     """Build a getaddrinfo stand-in that resolves to a single ``ip``."""
 
     def _getaddrinfo(host: str, port: int, *args: Any, **kwargs: Any) -> list[tuple]:
-        return [(socket.AF_INET6 if ":" in ip else socket.AF_INET,
-                 socket.SOCK_STREAM, socket.IPPROTO_TCP, (), (ip, port))]
+        return [
+            (socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (), (ip, port))
+        ]
 
     return _getaddrinfo
 

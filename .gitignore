@@ -3,15 +3,9 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Distribution / packaging
-.Python
+# Build artifacts
 build/
-dist/
-.eggs/
-*.egg
 *.egg-info/
-wheels/
-MANIFEST
 
 # Unit test / coverage reports
 htmlcov/
@@ -58,9 +52,6 @@ data/
 logs/
 binaries/
 .docs/
-
-# Build artifacts
-*.whl
 
 # IDE and editor files
 .idea/

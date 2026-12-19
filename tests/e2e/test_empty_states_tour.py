@@ -25,9 +25,9 @@ class TestEmptyStatesTour:
         register_and_login(page)
 
         # 1. Status bar: no active tasks for the fresh user.
-        expect(
-            page.locator("#status-bar-toggle .status-bar-tooltip .tooltip-empty")
-        ).to_have_attribute("style", re.compile(r"display:\s*block"))
+        expect(page.locator("#status-bar-toggle .status-bar-tooltip .tooltip-empty")).to_have_attribute(
+            "style", re.compile(r"display:\s*block")
+        )
 
         # 2. Binary library: empty state with the upload affordance.
         page.goto(f"{BASE_URL}/binary-library")
@@ -39,9 +39,7 @@ class TestEmptyStatesTour:
         # 3. Similarity dashboard: no binaries + no saved computations.
         page.goto(f"{BASE_URL}/similarity-dashboard")
         expect(page.locator("#no-binaries")).to_be_visible(timeout=15000)
-        expect(
-            page.locator("#no-binaries a[href='/binary-library']")
-        ).to_contain_text("Go to Binary Library")
+        expect(page.locator("#no-binaries a[href='/binary-library']")).to_contain_text("Go to Binary Library")
         expect(page.locator("#no-saved")).to_be_visible(timeout=15000)
 
         # 4. Models: server-rendered empty state; CTA navigates to the
@@ -52,9 +50,7 @@ class TestEmptyStatesTour:
         expect(models_empty).to_contain_text("NO MODELS AVAILABLE")
         page.locator(".empty-state-page a[href='/create-model']").click()
         page.wait_for_url(f"{BASE_URL}/create-model")
-        expect(page.locator("#binary-select")).to_have_text(
-            "NO BINARIES AVAILABLE", timeout=15000
-        )
+        expect(page.locator("#binary-select")).to_have_text("NO BINARIES AVAILABLE", timeout=15000)
 
         # 5. Predictions: server-rendered empty state; CTA navigates to the
         # create-prediction page, whose selects reflect the empty library
@@ -65,12 +61,8 @@ class TestEmptyStatesTour:
         expect(preds_empty).to_contain_text("NO PREDICTIONS AVAILABLE")
         page.locator(".empty-state-page a[href='/create-prediction']").click()
         page.wait_for_url(f"{BASE_URL}/create-prediction")
-        expect(page.locator("#binary-select")).to_have_text(
-            "NO BINARIES AVAILABLE", timeout=15000
-        )
-        expect(page.locator("#model-select")).to_have_text(
-            "NO MODELS AVAILABLE", timeout=15000
-        )
+        expect(page.locator("#binary-select")).to_have_text("NO BINARIES AVAILABLE", timeout=15000)
+        expect(page.locator("#model-select")).to_have_text("NO MODELS AVAILABLE", timeout=15000)
 
         # 6. Scanner pages: with no targets the select reports that fact and
         # stays disabled (scan button likewise disabled).

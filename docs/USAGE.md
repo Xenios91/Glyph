@@ -693,7 +693,7 @@ Glyph is configured via [`config.yml`](../config.yml). The following settings ar
 | `jwt_secret_key` | string | `change-me-in-production` | Secret key for JWT token signing |
 | `jwt_algorithm` | string | `HS256` | JWT signing algorithm |
 | `access_token_expire_minutes` | int | `15` | Access token lifetime in minutes |
-| `refresh_token_expire_days` | int | `7` | Refresh token lifetime in days |
+| `refresh_token_expire_days` | int | `2` | Refresh token lifetime in days |
 | `upload_folder` | path | `./binaries` | Directory where uploaded binaries are stored |
 | `use_https` | bool | `false` | Enable HTTPS/TLS mode |
 | `trusted_proxies` | list | `[]` | Trusted proxy IPs/CIDRs for `X-Forwarded-For` |
@@ -712,7 +712,7 @@ llm:
   api_path: /v1/chat/completions
   model: your-model
   api_key: ""
-  timeout_seconds: 900.0        # 60–600+ per-request timeout
+  timeout_seconds: 600.0        # 60–600+ per-request timeout
   temperature: 0.1              # 0.0–2.0
   max_tokens: null              # optional cap on generated tokens
   max_concurrent: 5             # 1–20 parallel analysis requests
@@ -726,7 +726,7 @@ llm:
 | `api_path` | `/v1/chat/completions` | Path of the chat completions endpoint |
 | `model` | `llama3` | Model name sent in each request |
 | `api_key` | *(empty)* | Sent as `Authorization: Bearer <key>` |
-| `timeout_seconds` | `900.0` | Per-request timeout (seconds) |
+| `timeout_seconds` | `600.0` | Per-request timeout (seconds) |
 | `temperature` | `0.1` | Sampling temperature, 0.0–2.0 |
 | `max_tokens` | *(none)* | Maximum tokens to generate per completion |
 | `max_concurrent` | `5` | Maximum parallel analysis requests, 1–20 |
@@ -933,7 +933,7 @@ pytest tests/test_pipeline.py
 pytest -v
 
 # Run end-to-end tests (requires Playwright browsers)
-pytest tests/e2e/
+pytest tests/e2e/ --no-cov
 ```
 
 Install Playwright browsers for e2e tests:

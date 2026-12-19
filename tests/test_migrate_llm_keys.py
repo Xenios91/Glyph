@@ -35,9 +35,7 @@ def _make_db(db_path: Any, rows: list[tuple[int, int, str]]) -> None:
     """Create an ``llm_user_configs`` table with the given rows."""
     conn = sqlite3.connect(db_path)
     try:
-        conn.execute(
-            "CREATE TABLE llm_user_configs (id INTEGER PRIMARY KEY, user_id INTEGER, api_key TEXT)"
-        )
+        conn.execute("CREATE TABLE llm_user_configs (id INTEGER PRIMARY KEY, user_id INTEGER, api_key TEXT)")
         conn.executemany(
             "INSERT INTO llm_user_configs (id, user_id, api_key) VALUES (?, ?, ?)",
             rows,
@@ -89,9 +87,7 @@ class TestMigrateLlmKeys:
         assert after_first == token
         assert after_second == token
 
-    def test_empty_key_is_skipped(
-        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, fake_settings: None
-    ) -> None:
+    def test_empty_key_is_skipped(self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, fake_settings: None) -> None:
         """Rows with an empty key are left untouched."""
         db_path = tmp_path / "auth.db"
         _make_db(db_path, [(1, 10, "")])

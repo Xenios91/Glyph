@@ -93,9 +93,7 @@ def _goto_callgraph_tab(page: Any) -> None:
 
 def _canvas_data_url(page: Any) -> str:
     """Return the canvas contents as a data URL (empty string if absent)."""
-    return page.evaluate(
-        "() => { const c = document.getElementById('graph-canvas'); return c ? c.toDataURL() : ''; }"
-    )
+    return page.evaluate("() => { const c = document.getElementById('graph-canvas'); return c ? c.toDataURL() : ''; }")
 
 
 def _wait_for_canvas_stable(page: Any, timeout_ms: int = 8000, interval_ms: int = 120) -> None:

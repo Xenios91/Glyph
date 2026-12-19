@@ -61,7 +61,7 @@ class TestFormatCode:
         code = 'void f() { char *s = "{ not a brace }"; int x = 1; }'
         result = format_code(code)
         # The string literal is preserved verbatim.
-        assert '{ not a brace }' in result
+        assert "{ not a brace }" in result
         # The function body is still well-formed and closed.
         assert "int x = 1" in result
         assert result.count("{") == result.count("}")
@@ -235,7 +235,14 @@ class TestBuildPredictionDetailsResponse:
             "prediction_tokens": "tok3 tok4",
             "confidence": None,
         }
-        assert set(result.keys()) == {"task_name", "model_name", "function_name", "model_tokens", "prediction_tokens", "confidence"}
+        assert set(result.keys()) == {
+            "task_name",
+            "model_name",
+            "function_name",
+            "model_tokens",
+            "prediction_tokens",
+            "confidence",
+        }
 
     def test_build_prediction_details_response_includes_confidence(self):
         """When a confidence value is provided it must be passed through."""

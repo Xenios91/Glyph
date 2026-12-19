@@ -111,7 +111,7 @@ class SecretCipher:
             # v0.5.0: such rows must be re-encrypted with
             # scripts/migrate_llm_keys.py.
             raise ValueError("stored value is not an encrypted token (legacy plaintext)")
-        payload = token[len(ENC_PREFIX):]
+        payload = token[len(ENC_PREFIX) :]
         return self._fernet.decrypt(payload.encode()).decode()
 
     @staticmethod
@@ -162,10 +162,7 @@ def decrypt_api_key(stored: str) -> str:
     try:
         return cipher.decrypt(stored)
     except InvalidToken:
-        logger.warning(
-            "Stored LLM API key could not be decrypted (key rotation or corruption); "
-            "treating it as unset"
-        )
+        logger.warning("Stored LLM API key could not be decrypted (key rotation or corruption); treating it as unset")
         return ""
     except ValueError:
         # InvalidToken is a ValueError subclass, so this only catches the

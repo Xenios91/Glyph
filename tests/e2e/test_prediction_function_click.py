@@ -48,8 +48,7 @@ def _seed_function(
     conn = sqlite3.connect(Path(data_dir) / "functions.db")
     try:
         conn.execute(
-            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) VALUES (?, ?, ?, ?, ?)",
             (model_name, user_id, function_name, "0x401000", tokens),
         )
         conn.commit()
@@ -176,9 +175,7 @@ def test_prediction_details_endpoint_returns_correct_data(page: Any, server: Any
 # ---------------------------------------------------------------------------
 
 
-def test_prediction_details_row_click_navigates_to_side_by_side(
-    page: Any, server: Any, data_dir: str
-) -> None:
+def test_prediction_details_row_click_navigates_to_side_by_side(page: Any, server: Any, data_dir: str) -> None:
     """Clicking a function row on the /getPrediction details page must navigate
     to /getPredictionDetails (side-by-side view), not reload the same page.
 
@@ -207,8 +204,9 @@ def test_prediction_details_row_click_navigates_to_side_by_side(
         with page.expect_navigation(wait_until="domcontentloaded"):
             row.click()
 
-        assert re.match(rf"^/getPredictionDetails\?function_name={re.escape(function_name)}",
-                        page.url[len(BASE_URL):]), f"Unexpected URL after row click: {page.url}"
+        assert re.match(
+            rf"^/getPredictionDetails\?function_name={re.escape(function_name)}", page.url[len(BASE_URL) :]
+        ), f"Unexpected URL after row click: {page.url}"
         assert "task_name=" in page.url and "model_name=" in page.url, (
             f"Details URL must carry task_name and model_name: {page.url}"
         )
@@ -221,9 +219,7 @@ def test_prediction_details_row_click_navigates_to_side_by_side(
         _delete_function(data_dir, model_name, function_name)
 
 
-def test_prediction_details_row_enter_key_navigates_to_side_by_side(
-    page: Any, server: Any, data_dir: str
-) -> None:
+def test_prediction_details_row_enter_key_navigates_to_side_by_side(page: Any, server: Any, data_dir: str) -> None:
     """Keyboard activation (Enter) of a details-page function row must also
     navigate to /getPredictionDetails via table delegation.
 
@@ -249,8 +245,9 @@ def test_prediction_details_row_enter_key_navigates_to_side_by_side(
         with page.expect_navigation(wait_until="domcontentloaded"):
             row.press("Enter")
 
-        assert re.match(rf"^/getPredictionDetails\?function_name={re.escape(function_name)}",
-                        page.url[len(BASE_URL):]), f"Unexpected URL after Enter: {page.url}"
+        assert re.match(
+            rf"^/getPredictionDetails\?function_name={re.escape(function_name)}", page.url[len(BASE_URL) :]
+        ), f"Unexpected URL after Enter: {page.url}"
         expect(page.locator("#prediction_tokens_div")).to_be_visible()
         expect(page.locator("#model_tokens_div")).to_be_visible()
     finally:
@@ -258,9 +255,7 @@ def test_prediction_details_row_enter_key_navigates_to_side_by_side(
         _delete_function(data_dir, model_name, function_name)
 
 
-def test_prediction_list_row_click_still_navigates_to_details(
-    page: Any, server: Any, data_dir: str
-) -> None:
+def test_prediction_list_row_click_still_navigates_to_details(page: Any, server: Any, data_dir: str) -> None:
     """Clicking a row on the predictions LIST page must still navigate to the
     /getPrediction details page (direct handler path, table has an empty
     data-click-handler).
@@ -285,8 +280,9 @@ def test_prediction_list_row_click_still_navigates_to_details(
         with page.expect_navigation(wait_until="domcontentloaded"):
             row.click()
 
-        assert re.match(rf"^/getPrediction\?task_name={re.escape(task_name)}",
-                        page.url[len(BASE_URL):]), f"Unexpected URL after list row click: {page.url}"
+        assert re.match(rf"^/getPrediction\?task_name={re.escape(task_name)}", page.url[len(BASE_URL) :]), (
+            f"Unexpected URL after list row click: {page.url}"
+        )
         assert "model_name=" in page.url, f"Details URL must carry model_name: {page.url}"
     finally:
         _delete_prediction(data_dir, task_name, model_name)
@@ -297,9 +293,7 @@ def test_prediction_list_row_click_still_navigates_to_details(
 # ---------------------------------------------------------------------------
 
 
-def test_prediction_details_diff_highlights_differing_bodies(
-    page: Any, server: Any, data_dir: str
-) -> None:
+def test_prediction_details_diff_highlights_differing_bodies(page: Any, server: Any, data_dir: str) -> None:
     """When the predicted and original function bodies differ, the side-by-side
     panes must highlight the changed lines and report the difference count.
 
@@ -358,9 +352,7 @@ def test_prediction_details_diff_highlights_differing_bodies(
         _delete_function(data_dir, model_name, function_name)
 
 
-def test_prediction_details_diff_shows_identical(
-    page: Any, server: Any, data_dir: str
-) -> None:
+def test_prediction_details_diff_shows_identical(page: Any, server: Any, data_dir: str) -> None:
     """When the predicted and original function bodies are identical, no lines
     are highlighted as added/removed and the summary banner reports identity.
     """
@@ -385,12 +377,8 @@ def test_prediction_details_diff_shows_identical(
         expect(page.locator("#model_tokens_div .diff-lines")).to_be_visible()
 
         # No lines should be highlighted as added or removed anywhere.
-        assert page.locator(".diff-line.added").count() == 0, (
-            "Identical bodies must not produce any added lines"
-        )
-        assert page.locator(".diff-line.removed").count() == 0, (
-            "Identical bodies must not produce any removed lines"
-        )
+        assert page.locator(".diff-line.added").count() == 0, "Identical bodies must not produce any added lines"
+        assert page.locator(".diff-line.removed").count() == 0, "Identical bodies must not produce any removed lines"
 
         # The summary banner must report identity.
         expect(page.locator("#diff-summary.is-identical")).to_be_visible()

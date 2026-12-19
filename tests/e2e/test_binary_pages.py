@@ -517,9 +517,7 @@ def test_binary_delete_uses_styled_confirm_modal(page: Any, server: Any) -> None
         route.fulfill(
             status=200,
             content_type="application/json",
-            body=json.dumps(
-                {"success": True, "data": None, "message": "Binary deleted successfully"}
-            ),
+            body=json.dumps({"success": True, "data": None, "message": "Binary deleted successfully"}),
         )
 
     page.route("**/api/v1/binaries/list*", _serve_list)

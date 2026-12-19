@@ -1,11 +1,7 @@
 name: Release
 
 # Publish a container image to GHCR when a version tag (vX.Y.Z) is pushed.
-#
-# Scope note (v0.5.0): this workflow only builds and pushes the Docker image.
-# A PyPI publish job is intentionally deferred until wheel packaging is fixed
-# (the current wheel does not bundle templates/ static/ config.yml, so it is
-# not runnable). See RELEASE_READINESS_V0.5.0.md, item 6 (denied) / item 10.
+# This is the only release artifact: Glyph is not published to PyPI.
 on:
   push:
     tags:

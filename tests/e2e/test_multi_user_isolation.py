@@ -81,9 +81,7 @@ class TestMultiUserIsolation:
             # The body is a top-level ErrorResponse envelope {success, error,
             # metadata}; tolerate a {detail: {...}} wrapper as well.
             api_response = page.request.get(f"{BASE_URL}/api/v1/binaries/binaries/{id_b}")
-            assert api_response.status == 403, (
-                f"Expected 403 for cross-user access, got {api_response.status}"
-            )
+            assert api_response.status == 403, f"Expected 403 for cross-user access, got {api_response.status}"
             body = api_response.json()
             detail = body.get("detail", body)
             assert detail.get("error", {}).get("code") == "ACCESS_DENIED"

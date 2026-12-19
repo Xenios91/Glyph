@@ -47,8 +47,7 @@ def _seed_model(data_dir: str, name: str, user_id: int) -> None:
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
         conn.execute(
-            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) "
-            "VALUES (?, ?, x'00', x'00')",
+            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) VALUES (?, ?, x'00', x'00')",
             (name, user_id),
         )
         conn.commit()
@@ -71,8 +70,7 @@ def _seed_function(data_dir: str, model_name: str, function_name: str, user_id: 
     conn = sqlite3.connect(Path(data_dir) / "functions.db")
     try:
         conn.execute(
-            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) VALUES (?, ?, ?, ?, ?)",
             (model_name, user_id, function_name, "0x401000", "int main() { return 0; }"),
         )
         conn.commit()
@@ -93,9 +91,7 @@ def _delete_function(data_dir: str, model_name: str, function_name: str) -> None
         conn.close()
 
 
-def _seed_prediction(
-    data_dir: str, task_name: str, model_name: str, function_name: str, user_id: int
-) -> None:
+def _seed_prediction(data_dir: str, task_name: str, model_name: str, function_name: str, user_id: int) -> None:
     """Insert a user-owned prediction whose data includes one function.
 
     The ``functions_data`` BLOB is a joblib-dumped list of plain dicts, which
@@ -137,14 +133,12 @@ def _seed_binary(data_dir: str, username: str, name: str) -> int:
     conn = sqlite3.connect(Path(data_dir) / "binaries.db")
     try:
         cur = conn.execute(
-            "INSERT INTO binaries (name, file_path, file_size, mime_type, uploaded_by) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO binaries (name, file_path, file_size, mime_type, uploaded_by) VALUES (?, ?, ?, ?, ?)",
             (name, "/tmp/seeded-binary.bin", 100, "application/octet-stream", user_id),
         )
         binary_id = int(cur.lastrowid)
         conn.execute(
-            "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) "
-            "VALUES (?, ?, ?, ?)",
+            "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) VALUES (?, ?, ?, ?)",
             (binary_id, "main", "0x401000", "int main() { return 0; }"),
         )
         conn.commit()

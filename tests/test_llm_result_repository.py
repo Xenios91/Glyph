@@ -529,9 +529,7 @@ class TestScanReportRepository:
         )
         row = await ScanReportRepository.get_report("reset_model")
         assert row is not None
-        assert json.loads(row.taint_json) == [
-            {"function_name": "strcpy", "user_impacted": True}
-        ]
+        assert json.loads(row.taint_json) == [{"function_name": "strcpy", "user_impacted": True}]
 
         await ScanReportRepository.save_report(_make_scan_report("reset_model"))
         row = await ScanReportRepository.get_report("reset_model")
