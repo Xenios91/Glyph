@@ -5,7 +5,6 @@
  * consumed by:
  *   - the binary library task modal (templates/binary_library.html)
  *   - the binary detail action row (templates/binary_detail.html)
- *   - the run-task page (thin wrapper over the executable task types)
  *
  * Every action deep-links with the binary pre-filled so the target page
  * starts with this binary already selected.
@@ -62,14 +61,6 @@
             href: function (binaryId) {
                 return '/similarity-dashboard?binary_id=' + binaryId;
             }
-        },
-        {
-            id: 'run_task',
-            label: 'RUN TASK',
-            description: 'Run an analysis task on this binary',
-            href: function (binaryId, binaryName) {
-                return '/run-task?binary_id=' + binaryId + '&binary_name=' + encodeURIComponent(binaryName || '');
-            }
         }
     ];
 
@@ -93,7 +84,7 @@
      *
      * @param {string} actionId - action id from ACTIONS
      * @param {number} binaryId - binary database id
-     * @param {string} binaryName - binary name (only needed by run_task)
+     * @param {string} binaryName - binary name (unused by the current actions)
      * @returns {string|null} deep link, or null for unknown action id
      */
     function buildHref(actionId, binaryId, binaryName) {

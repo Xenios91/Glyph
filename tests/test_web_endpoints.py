@@ -481,17 +481,6 @@ class TestWebEndpoints:
         )
         assert response.status_code == 200
 
-    @patch("app.web.endpoints.web.ModelRepository")
-    def test_run_task_page(self, mock_ml_repo: Any, web_client: TestClient) -> None:
-        """Test run task page loads."""
-        mock_ml_repo.get_models_list_for_user = AsyncMock(return_value=["model1"])
-        response = web_client.get(
-            "/run-task",
-            params={"binary_id": 1, "binary_name": "test.bin"},
-            headers={"Accept": "text/html"},
-        )
-        assert response.status_code == 200
-
     def test_create_model_page(self, web_client: TestClient) -> None:
         """Test create model page loads."""
         response = web_client.get(

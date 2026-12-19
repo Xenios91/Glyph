@@ -136,12 +136,8 @@
     /**
      * Render the task modal options from the canonical BinaryActions list
      * (static/js/binary_actions.js) so the modal stays a thin wrapper over
-     * the single source of truth.
-     *
-     * The 'run_task' action is intentionally excluded: this modal IS the
-     * run-task flow (it is opened by the row's RUN TASK button), so offering
-     * RUN TASK again as an option would be redundant. The binary detail
-     * page still renders the full canonical list, where it is not redundant.
+     * the single source of truth. The modal is opened by the row's RUN TASK
+     * button and offers every canonical action for the binary.
      */
     function initTaskModalOptions() {
         var container = document.getElementById('task-modal-options');
@@ -149,8 +145,6 @@
 
         container.innerHTML = '';
         window.BinaryActions.actions.forEach(function (action) {
-            if (action.id === 'run_task') return;
-
             var link = document.createElement('a');
             link.href = '#';
             link.className = 'task-option';
@@ -668,19 +662,6 @@
                 '</div>' +
             '</td>';
     }
-
-    // ============================================================
-    // Task Execution
-    // ============================================================
-
-    /**
-     * Redirect to task execution page for a binary
-     * @param {number} binaryId
-     * @param {string} binaryName
-     */
-    window.runTaskOnBinary = function (binaryId, binaryName) {
-        window.location.href = '/run-task?binary_id=' + binaryId + '&binary_name=' + encodeURIComponent(binaryName);
-    };
 
     // ============================================================
     // UI Helpers

@@ -646,28 +646,6 @@ async def binary_detail_page(
     )
 
 
-@router.get("/run-task")
-async def run_task_page(
-    request: Request,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    binary_id: Annotated[int, Query()],
-    binary_name: Annotated[str, Query()],
-) -> HTMLResponse:
-    """Loads the task execution page for a given binary."""
-    models: list[str] = sorted(await ModelRepository.get_models_list_for_user(current_user.id))
-    return templates.TemplateResponse(
-        request,
-        "run_task.html",
-        {
-            "title": "Glyph - Run Task",
-            "binary_id": binary_id,
-            "binary_name": binary_name,
-            "models": models,
-            "user": current_user,
-        },
-    )
-
-
 @router.get("/create-model")
 async def create_model_page(
     request: Request,
