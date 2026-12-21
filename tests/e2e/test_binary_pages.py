@@ -124,131 +124,6 @@ class TestBinaryLibraryPage:
         assert page.locator("#task-modal-cancel").count() == 1
 
 
-class TestRunTaskPage:
-    """Tests for the run task page."""
-
-    def test_run_task_page_loads(self, page: Any, server: Any) -> None:
-        """Test that the run task page loads with correct title."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        expect(page).to_have_title("Glyph - Run Task")
-
-    def test_run_task_page_shows_task_selection(self, page: Any, server: Any) -> None:
-        """Test that the run task page shows task selection UI."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        # Page should load without errors
-        expect(page.locator(".page-header")).to_be_visible()
-
-    def test_run_task_shows_binary_info_section(self, page: Any, server: Any) -> None:
-        """Test that the run task page shows the binary info section."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        expect(page.locator("#binary-info")).to_be_visible()
-        expect(page.locator("#binary-name")).to_contain_text("test_binary")
-        expect(page.locator("#binary-id-display")).to_contain_text("1")
-
-    def test_run_task_shows_task_name_input(self, page: Any, server: Any) -> None:
-        """Test that the run task page shows the task name input."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        expect(page.locator("#task-name")).to_be_visible()
-        expect(page.locator("#task-name")).to_have_attribute("type", "text")
-
-    def test_run_task_shows_task_type_selector(self, page: Any, server: Any) -> None:
-        """Test that the run task page shows the task type selector."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        expect(page.locator("#task-type")).to_be_visible()
-
-    def test_run_task_task_type_has_options(self, page: Any, server: Any) -> None:
-        """Test that the task type selector has the expected options."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        task_type = page.locator("#task-type")
-        options = task_type.locator("option")
-        option_count = options.count()
-        assert option_count >= 2, f"Expected at least 2 task type options, got {option_count}"
-
-    def test_run_task_shows_execute_button(self, page: Any, server: Any) -> None:
-        """Test that the run task page shows the execute button."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        expect(page.locator("#execute-btn")).to_be_visible()
-        expect(page.locator("#execute-btn")).to_contain_text("EXECUTE TASK")
-
-    def test_run_task_shows_dangerous_functions_options(self, page: Any, server: Any) -> None:
-        """Test that the run task page has dangerous functions options section."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        # Select dangerous_functions task type and call the onchange handler directly
-        page.locator("#task-type").select_option("dangerous_functions")
-        page.evaluate("() => window.handleTaskTypeChange()")
-
-        # Dangerous functions options should be visible
-        expect(page.locator("#dangerous-functions-options")).to_be_visible()
-
-    def test_run_task_shows_ml_training_options(self, page: Any, server: Any) -> None:
-        """Test that the run task page has ML training options section."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        # Select ml_training task type and call the onchange handler directly
-        page.locator("#task-type").select_option("ml_training")
-        page.evaluate("() => window.handleTaskTypeChange()")
-
-        # ML training options should be visible
-        expect(page.locator("#ml-training-options")).to_be_visible()
-        expect(page.locator("#model-name")).to_be_visible()
-        expect(page.locator("#ml-class-type")).to_be_visible()
-
-    def test_run_task_has_error_container(self, page: Any, server: Any) -> None:
-        """Test that the run task page has an error message container."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        error_container = page.locator("#task-error")
-        assert error_container.count() == 1
-
-    def test_run_task_has_task_status_container(self, page: Any, server: Any) -> None:
-        """Test that the run task page has a task status container."""
-        register_and_login(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test_binary")
-        page.wait_for_load_state("networkidle")
-
-        status_container = page.locator("#task-status")
-        assert status_container.count() == 1
-
-
 class TestTaskResultsPage:
     """Tests for the task results page."""
 
@@ -517,9 +392,7 @@ def test_binary_delete_uses_styled_confirm_modal(page: Any, server: Any) -> None
         route.fulfill(
             status=200,
             content_type="application/json",
-            body=json.dumps(
-                {"success": True, "data": None, "message": "Binary deleted successfully"}
-            ),
+            body=json.dumps({"success": True, "data": None, "message": "Binary deleted successfully"}),
         )
 
     page.route("**/api/v1/binaries/list*", _serve_list)

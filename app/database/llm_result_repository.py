@@ -55,9 +55,7 @@ class LLMResultRepository:
         session: AsyncSession = await get_async_session("intelligence")
         try:
             owner_clause = (
-                LLMAnalysisResult.user_id.is_(None)
-                if user_id is None
-                else LLMAnalysisResult.user_id == user_id
+                LLMAnalysisResult.user_id.is_(None) if user_id is None else LLMAnalysisResult.user_id == user_id
             )
             seen: dict[tuple[str, str, str, str], LLMAnalysisResult] = {}
             for result in results:
@@ -120,9 +118,7 @@ class LLMResultRepository:
         session: AsyncSession = await get_async_session("intelligence")
         try:
             owner_clause = (
-                LLMAnalysisResult.user_id.is_(None)
-                if user_id is None
-                else LLMAnalysisResult.user_id == user_id
+                LLMAnalysisResult.user_id.is_(None) if user_id is None else LLMAnalysisResult.user_id == user_id
             )
             row = (
                 await session.execute(

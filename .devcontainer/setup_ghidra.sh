@@ -19,9 +19,9 @@ echo "--- Setting up Python Environment ---"
 # Creating the venv as requested
 python3 -m venv glyph_venv
 
-# Install the project (and its dependencies, including pyghidra) using the
-# venv's pip to ensure isolation
-./glyph_venv/bin/pip install -e .
+# Install the project's runtime dependencies (and pyghidra for Ghidra
+# decompilation) using the venv's pip to ensure isolation
+./glyph_venv/bin/pip install -r requirements.txt pyghidra
 
 sudo apt update && sudo apt install libxtst6 -y
 

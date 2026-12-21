@@ -15,28 +15,7 @@
    gap: var(--space-lg);
 }
 
-.blue-bg {
-   background: transparent;
-}
-
-/* ── Page Header ────────────────────────────────────────────── */
-.page-header {
-    text-align: center;
-    margin: var(--space-xl) var(--space-md);
-}
-
-.page-header .title {
-    font-family: var(--font-display);
-    font-size: var(--text-xl);
-    color: var(--cyan);
-    margin-bottom: var(--space-sm);
-}
-
-.page-header .subtitle {
-    font-family: var(--font-body);
-    font-size: var(--text-sm);
-    color: var(--text-dim);
-}
+/* Page header styles are defined globally in layout/page.css */
 
 /* ── Upload Section ─────────────────────────────────────────── */
 #upload-box {
@@ -318,25 +297,6 @@
     padding: var(--space-lg);
 }
 
-/* Detail sections (Information, Functions) */
-.detail-section {
-    padding: var(--space-md);
-}
-
-.detail-section + .detail-section {
-    border-top: 1px solid rgba(125, 216, 216, 0.1);
-    margin-top: var(--space-md);
-}
-
-.detail-section-title {
-    font-family: var(--font-display);
-    font-size: var(--text-xs);
-    color: var(--cyan);
-    text-transform: uppercase;
-    letter-spacing: 0.15em;
-    margin-bottom: var(--space-md);
-}
-
 /* Summary Grid (Binary Detail Page) */
 .summary-grid {
     display: grid;
@@ -394,7 +354,7 @@
 }
 
 .task-modal {
-    background: var(--bg-primary, #0a0e17);
+    background: var(--bg);
     border: 1px solid var(--cyan-dim, rgba(125, 216, 216, 0.3));
     border-radius: var(--space-sm, 8px);
     padding: var(--space-xl, 24px);
@@ -503,9 +463,5 @@
 
     .binary-detail-card {
         padding: var(--space-md);
-    }
-
-    .detail-section {
-        padding: var(--space-sm);
     }
 }

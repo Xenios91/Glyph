@@ -17,7 +17,7 @@ from app.utils.common import format_code
 class PredictionService:
     """Service for prediction workflow management.
 
-    Encapsulates business logic for creating prediction tasks, retrieving
+    Encapsulates business logic for validating task names, retrieving
     results, and managing stored predictions.
     """
 
@@ -54,8 +54,10 @@ class PredictionService:
         """Get a paginated list of prediction metadata for a user.
 
         Uses a lightweight metadata-only query that does not deserialize the
-        ``functions_data`` BLOBs, and scopes the result to the rows the user
-        may access (own + legacy/unowned).
+        ``functions_data`` BLOBs, and scopes the result deny-by-default to the
+        user's own rows: unowned/legacy rows (``user_id`` IS NULL) are
+        excluded, matching the ``can_access`` rule (the anonymous user, id 0,
+        sees rows created with ``user_id`` 0).
 
         Args:
             user_id: The current user's id (0 for anonymous).
@@ -93,7 +95,8 @@ class PredictionService:
             task_name: The prediction task name.
             model_name: The model name used for prediction.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own row and unowned/legacy rows are considered.
+                the caller's own row is considered (unowned/legacy rows are
+                excluded, matching the deny-by-default ``can_access`` rule).
 
         Returns:
             PredictionResult object.
@@ -129,7 +132,8 @@ class PredictionService:
             model_name: The model name used for prediction.
             function_name: The function to retrieve details for.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own row and unowned/legacy rows are considered.
+                the caller's own row is considered (unowned/legacy rows are
+                excluded, matching the deny-by-default ``can_access`` rule).
 
         Returns:
             Tuple of (raw prediction data, formatted prediction tokens). The
@@ -178,7 +182,8 @@ class PredictionService:
         Args:
             model_name: The model whose predictions should be deleted.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own rows and unowned/legacy rows are deleted.
+                the caller's own rows are deleted (unowned/legacy rows and rows
+                owned by another user are left untouched).
 
         """
         await PredictionRepository.delete_model_predictions(model_name, user_id)
@@ -190,27 +195,63 @@ class PredictionService:
     async def save_prediction_functions(
         prediction_request: "PredictionRequest",
         predictions: list[str],
+        prediction_probabilities: list[Any] | None = None,
+        confidence_cutoff: float | None = None,
     ) -> None:
         """Merge predictions with functions and persist to database.
+
+        When per-class probabilities are provided, each function's model
+        confidence (the maximum class probability, 0-100) is stored on the
+        function dict, and the task's average confidence is denormalized onto
+        the prediction row for lightweight list queries.
+
+        Functions whose confidence falls below the cutoff are excluded before
+        persistence, so sub-threshold predictions never reach the database, the
+        API responses, or the UI. Functions with a missing confidence (None)
+        are always kept: a missing score is not a below-threshold score, and
+        dropping them would lose data if probability capture fails.
 
         Args:
             prediction_request: The prediction request containing functions.
             predictions: List of predicted labels.
+            prediction_probabilities: Optional list of per-class probability
+                rows (each row sums to 100), aligned with *predictions*.
+            confidence_cutoff: Optional 0-100 confidence cutoff; functions with
+                a captured confidence below it are excluded. When None, the
+                default cutoff from the pipeline is applied.
 
         """
+        # Imported lazily to avoid a module-level dependency on the processing
+        # layer (PLC0415): app.processing.steps does not import this service.
+        from app.processing.steps import DEFAULT_CONFIDENCE_CUTOFF
+
         functions: list[dict[str, Any]] = prediction_request.get_functions() or []
         task_name = prediction_request.task_name
 
         if functions and len(functions) == len(predictions):
+            # ``is None`` (not ``or``) so an explicit cutoff of 0 is honored.
+            threshold = confidence_cutoff if confidence_cutoff is not None else DEFAULT_CONFIDENCE_CUTOFF
+            kept_functions: list[dict[str, Any]] = []
+            confidences: list[float] = []
             for ctr, function in enumerate(functions):
+                confidence = _function_confidence(prediction_probabilities, ctr)
+                # Exclude only scored functions below the cutoff; missing
+                # scores (None) are kept to preserve legacy behavior.
+                if confidence is not None and confidence < threshold:
+                    continue
                 updated_function = function.copy()
                 updated_function["prediction"] = predictions[ctr]
-                functions[ctr] = updated_function
+                if confidence is not None:
+                    updated_function["confidence"] = confidence
+                    confidences.append(confidence)
+                kept_functions.append(updated_function)
+            avg_confidence = round(sum(confidences) / len(confidences), 2) if confidences else None
             await PredictionRepository.save(
                 task_name,
                 prediction_request.model_name,
-                functions,
+                kept_functions,
                 user_id=prediction_request.user_id,
+                avg_confidence=avg_confidence,
             )
         elif functions:
             logger.warning(
@@ -219,3 +260,25 @@ class PredictionService:
                 len(predictions),
                 task_name,
             )
+
+
+def _function_confidence(prediction_probabilities: list[Any] | None, index: int) -> float | None:
+    """Return the model confidence for one prediction, or None if unavailable.
+
+    Confidence is the maximum class probability for the row (already scaled to
+    a 0-100 percentage by the pipeline). Returns None when probabilities were
+    not captured or the row is missing/malformed, so the UI can fall back to
+    "—".
+
+    Args:
+        prediction_probabilities: List of per-class probability rows, or None.
+        index: Position of the function within the prediction list.
+
+    """
+    if not prediction_probabilities or index >= len(prediction_probabilities):
+        return None
+    row = prediction_probabilities[index]
+    try:
+        return float(max(row))
+    except (TypeError, ValueError):
+        return None

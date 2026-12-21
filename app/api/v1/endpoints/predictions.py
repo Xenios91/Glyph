@@ -23,7 +23,7 @@ from app.database.prediction_repository import PredictionRepository
 from app.processing.task_management import TaskManager
 from app.services.prediction_service import PredictionService
 from app.services.request_handler import PredictionRequest
-from app.utils.common import format_code
+from app.utils.common import MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER, format_code
 from app.utils.logging_utils import catch_http_exception
 from app.utils.request_context import (
     CapturedContext,
@@ -102,7 +102,11 @@ async def _execute_prediction(
     # Persist prediction results to the database
     predictions = result.get("predictions")
     if predictions:
-        await PredictionService.save_prediction_functions(prediction_request, predictions)
+        await PredictionService.save_prediction_functions(
+            prediction_request,
+            predictions,
+            prediction_probabilities=result.get("prediction_probabilities"),
+        )
         logger.info(
             "Prediction task completed and saved: {} ({} predictions)",
             prediction_request.uuid,
@@ -229,6 +233,8 @@ async def get_predictions_list(
         {
             "task_name": prediction["task_name"],
             "model_name": prediction["model_name"],
+            "function_count": prediction.get("function_count", 0),
+            "avg_confidence": prediction.get("avg_confidence"),
         }
         for prediction in page_predictions
     ]
@@ -368,19 +374,7 @@ async def get_prediction_details(
 ) -> SuccessResponse[dict[str, Any]]:
     """Get detailed prediction results for a specific function."""
     try:
-        model_info = await FunctionRepository.get(model_name, function_name)
-
-        if model_info is None:
-            raise HTTPException(
-                status_code=404,
-                detail=create_error_response(
-                    error_code="FUNCTION_NOT_FOUND",
-                    error_message="Function not found",
-                ).model_dump(),
-            )
-
-        # Ownership: both the model and the prediction must be accessible.
-        assert_owned(model_info, current_user, "model")
+        # Ownership: the prediction must be accessible.
         owner = await PredictionRepository.get_owner_by_task(task_name, current_user.id)
         if owner is None:
             raise HTTPException(
@@ -391,14 +385,36 @@ async def get_prediction_details(
                 ).model_dump(),
             )
 
-        _prediction_data, prediction_tokens = await PredictionService.get_prediction_function_details(
+        prediction_data, prediction_tokens = await PredictionService.get_prediction_function_details(
             task_name,
             model_name,
             function_name,
             current_user.id,
         )
 
-        model_tokens = format_code(model_info.tokens)
+        if not prediction_data:
+            raise HTTPException(
+                status_code=404,
+                detail=create_error_response(
+                    error_code="PREDICTION_NOT_FOUND",
+                    error_message="Prediction not found",
+                ).model_dump(),
+            )
+
+        # The functions DB is keyed by the *training* binary's function names,
+        # while the URL carries the *predicted* binary's function name. The
+        # prediction row stores the model's predicted label (a training-binary
+        # function name) under "prediction" — use it to locate the original
+        # function so both binaries can be shown side by side. Fall back to
+        # the URL name when the label is absent (e.g. legacy/seeded data).
+        original_name = prediction_data.get("prediction") or function_name
+        model_info = await FunctionRepository.get(model_name, original_name) if original_name else None
+
+        if model_info is not None:
+            assert_owned(model_info, current_user, "model")
+            model_tokens = format_code(model_info.tokens)
+        else:
+            model_tokens = MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER
 
     except (TypeError, IndexError, KeyError, AttributeError):
         logger.exception(

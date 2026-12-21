@@ -16,8 +16,8 @@
 }
 
 .empty-state-card {
-    background: var(--bg-panel) !important;
-    border: 2px solid var(--cyan-dim) !important;
+    background: var(--bg-panel);
+    border: 2px solid var(--cyan-dim);
     box-shadow:
         0 0 20px rgba(125, 216, 216, 0.12),
         0 0 60px rgba(125, 216, 216, 0.05),
@@ -169,13 +169,13 @@
 .empty-state-hint {
     font-family: var(--font-display);
     color: var(--text-muted);
-    font-size: var(--text-xs) !important;
-    margin-top: var(--space-md) !important;
+    font-size: var(--text-xs);
+    margin-top: var(--space-md);
     letter-spacing: 0.06em;
 }
 
 /* Responsive adjustments */
-@media (max-width: var(--breakpoint-sm)) {
+@media (max-width: 480px) {
     .empty-state-card {
         padding: var(--space-xl) var(--space-md);
     }

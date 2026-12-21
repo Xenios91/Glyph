@@ -91,14 +91,24 @@ class TestModelsPage:
         assert page.url == f"{BASE_URL}/getModels"
 
 
-def _seed_model(data_dir: str, name: str) -> None:
-    """Insert a legacy (unowned) model row visible to every user."""
+def _user_id(data_dir: str, username: str) -> int:
+    """Return the numeric id of a registered user from auth.db."""
+    conn = sqlite3.connect(Path(data_dir) / "auth.db")
+    try:
+        row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+    finally:
+        conn.close()
+    assert row is not None, f"Seeded user {username!r} not found in auth.db"
+    return int(row[0])
+
+
+def _seed_model(data_dir: str, name: str, user_id: int) -> None:
+    """Insert a model row owned by the test user (access is deny-by-default)."""
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
         conn.execute(
-            "INSERT INTO models (model_name, model_data, label_encoder_data) "
-            "VALUES (?, x'00', x'00')",
-            (name,),
+            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) VALUES (?, ?, x'00', x'00')",
+            (name, user_id),
         )
         conn.commit()
     finally:
@@ -119,12 +129,7 @@ def _model_exists(data_dir: str, name: str) -> bool:
     """Return True when the named model row exists in models.db."""
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
-        return (
-            conn.execute(
-                "SELECT 1 FROM models WHERE model_name = ?", (name,)
-            ).fetchone()
-            is not None
-        )
+        return conn.execute("SELECT 1 FROM models WHERE model_name = ?", (name,)).fetchone() is not None
     finally:
         conn.close()
 
@@ -132,13 +137,12 @@ def _model_exists(data_dir: str, name: str) -> bool:
 class TestModelStatusColumn:
     """R11: the meaningless always-complete STATUS column must be gone."""
 
-    def test_models_table_has_no_status_column(
-        self, page: Any, server: Any, data_dir: str
-    ) -> None:
+    def test_models_table_has_no_status_column(self, page: Any, server: Any, data_dir: str) -> None:
         """The model table renders only the checkbox and MODEL NAME columns."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         model_name = f"e2e_nostatus_{uuid4().hex[:8]}"
-        _seed_model(data_dir, model_name)
+        _seed_model(data_dir, model_name, user_id)
         try:
             page.goto(f"{BASE_URL}/getModels")
             page.wait_for_load_state("networkidle")
@@ -155,9 +159,7 @@ class TestModelStatusColumn:
             expect(row).to_have_count(1)
             expect(row).to_contain_text(model_name)
             # One checkbox cell + one name cell + one chevron cell (R22).
-            assert row.locator("td").count() == 3, (
-                "Model row must contain the checkbox, name, and chevron cells"
-            )
+            assert row.locator("td").count() == 3, "Model row must contain the checkbox, name, and chevron cells"
         finally:
             _delete_model_row(data_dir, model_name)
 
@@ -165,13 +167,12 @@ class TestModelStatusColumn:
 class TestSymbolsDeleteConfirmation:
     """R9: the symbols page single-click delete must require confirmation."""
 
-    def test_symbols_page_delete_requires_confirmation(
-        self, page: Any, server: Any, data_dir: str
-    ) -> None:
+    def test_symbols_page_delete_requires_confirmation(self, page: Any, server: Any, data_dir: str) -> None:
         """Clicking DELETE MODEL opens the styled modal; cancel keeps, confirm deletes."""
-        register_and_login(page)
+        username = register_and_login(page)
+        user_id = _user_id(data_dir, username)
         model_name = f"e2e_symdel_{uuid4().hex[:8]}"
-        _seed_model(data_dir, model_name)
+        _seed_model(data_dir, model_name, user_id)
         try:
             page.goto(f"{BASE_URL}/getSymbols?model_name={model_name}")
             page.wait_for_load_state("networkidle")

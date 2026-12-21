@@ -3,17 +3,14 @@
 This module provides endpoints for managing application configuration.
 """
 
-from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
 from pydantic import BaseModel
 
 from app.auth.dependencies import get_current_active_user
-from app.config.settings import get_settings, reload_settings
 from app.core.rate_limiter import LLM_ANALYSIS_LIMIT, limiter
 from app.database.llm_user_config_repository import LLMUserConfigRepository, resolve_user_llm_config
 from app.database.models import User
@@ -22,8 +19,6 @@ from app.utils.responses import SuccessResponse, create_error_response, create_s
 from app.utils.ssrf_guard import assert_public_url
 
 router = APIRouter()
-
-_CONFIG_FILE = Path("config.yml")
 
 
 class LLMConfigPayload(BaseModel):
@@ -168,38 +163,10 @@ def _validate_llm_payload(llm: LLMConfigPayload) -> dict[str, Any]:
     return updates
 
 
-def _persist_config_changes(settings: Any) -> None:
-    """Write current settings back to config.yml.
-
-    Reads the existing file, updates the mutable fields, and writes back
-    so that changes survive a process restart. The ``llm`` section of the
-    file is left untouched: LLM settings are stored per user in the
-    database and the file's ``llm`` section only provides global defaults.
-    """
-    existing: dict[str, Any] = {}
-    if _CONFIG_FILE.exists():
-        try:
-            with open(_CONFIG_FILE, encoding="utf-8") as f:
-                existing = yaml.safe_load(f) or {}
-        except (yaml.YAMLError, OSError):
-            logger.warning("Failed to read existing config.yml, overwriting")
-
-    existing["max_file_size_mb"] = settings.max_file_size_mb
-    existing["cpu_cores"] = settings.cpu_cores
-
-    try:
-        with open(_CONFIG_FILE, "w", encoding="utf-8") as f:
-            yaml.dump(existing, f, default_flow_style=False, allow_unicode=True)
-        logger.info("Configuration persisted to {}", _CONFIG_FILE)
-    except OSError:
-        logger.exception("Failed to persist configuration to {}", _CONFIG_FILE)
-        raise
-
-
 @router.post(
     "/save",
     summary="Save configuration",
-    description="Update and persist application configuration settings to config.yml.",
+    description="Update the per-user LLM configuration block (stored in the database). Global settings are read-only.",
 )
 async def save_config(
     payload: ConfigPayload,
@@ -217,8 +184,6 @@ async def save_config(
         HTTPException: If global (non-LLM) settings are included in the payload.
 
     """
-    settings = get_settings()
-
     # Global (non-LLM) settings are read-only for all users. There is no admin
     # role in the schema, so allowing any authenticated user to mutate them
     # would let them change system-wide limits (max upload size, CPU core
@@ -261,9 +226,6 @@ async def save_config(
                     ).model_dump(),
                 ) from None
         await LLMUserConfigRepository.upsert(current_user.id, llm_updates)
-
-    _persist_config_changes(settings)
-    reload_settings()
 
     logger.info("Configuration saved")
 

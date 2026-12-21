@@ -12,6 +12,7 @@ import pytest
 from app.api.v1.endpoints import tasks as tasks_mod
 from app.auth.dependencies import get_current_active_user
 from app.processing.task_management import TaskManager
+from pydantic import ValidationError
 
 from tests.conftest import create_app_client
 from tests.factories import make_mock_user
@@ -146,6 +147,92 @@ class TestExecuteTask:
         assert TaskManager.get_status(data["task_uuid"]) == "starting"
         # The correct runner should have been queued as a background task.
         mock_runner.assert_called_once()
+
+    @patch("app.database.binary_repository.BinaryRepository")
+    def test_execute_ml_prediction_with_confidence_cutoff(self, mock_repo: Any) -> None:
+        """Valid ml_prediction with confidence_cutoff should queue the task with the cutoff."""
+        user = make_mock_user()  # id=1
+        mock_repo.get = AsyncMock(return_value=_owned_binary(owner_id=1))
+        client = _client(user)
+
+        with patch.object(tasks_mod, "run_ml_task", new=AsyncMock()) as mock_runner:
+            r = client.post(
+                "/api/v1/tasks/execute",
+                json={
+                    "binary_id": 1,
+                    "task_type": "ml_prediction",
+                    "task_name": "t",
+                    "model_name": "m",
+                    "confidence_cutoff": 75.0,
+                },
+            )
+        assert r.status_code == 200
+        data = r.json()["data"]
+        assert data["status"] == "starting"
+        assert data["task_type"] == "ml_prediction"
+        assert TaskManager.get_status(data["task_uuid"]) == "starting"
+        # The runner should have been queued with the cutoff as the last argument.
+        mock_runner.assert_called_once()
+        assert mock_runner.call_args.args[-1] == 75.0
+
+    def test_confidence_cutoff_above_range_rejected(self) -> None:
+        """confidence_cutoff above 100 should be rejected with 422."""
+        user = make_mock_user()
+        client = _client(user)
+
+        r = client.post(
+            "/api/v1/tasks/execute",
+            json={
+                "binary_id": 1,
+                "task_type": "ml_prediction",
+                "task_name": "t",
+                "model_name": "m",
+                "confidence_cutoff": 150,
+            },
+        )
+        assert r.status_code == 422
+        assert "confidence_cutoff" in str(r.json()["detail"])
+
+    def test_confidence_cutoff_below_range_rejected(self) -> None:
+        """confidence_cutoff below 0 should be rejected with 422."""
+        user = make_mock_user()
+        client = _client(user)
+
+        r = client.post(
+            "/api/v1/tasks/execute",
+            json={
+                "binary_id": 1,
+                "task_type": "ml_prediction",
+                "task_name": "t",
+                "model_name": "m",
+                "confidence_cutoff": -5,
+            },
+        )
+        assert r.status_code == 422
+        assert "confidence_cutoff" in str(r.json()["detail"])
+
+    def test_confidence_cutoff_schema_validation(self) -> None:
+        """TaskExecutionRequest should enforce 0 <= confidence_cutoff <= 100."""
+        from app.api.v1.endpoints.tasks import TaskExecutionRequest
+
+        valid = TaskExecutionRequest(
+            binary_id=1,
+            task_type="ml_prediction",
+            task_name="t",
+            model_name="m",
+            confidence_cutoff=75.0,
+        )
+        assert valid.confidence_cutoff == 75.0
+
+        for bad_value in (150, -5):
+            with pytest.raises(ValidationError):
+                TaskExecutionRequest(
+                    binary_id=1,
+                    task_type="ml_prediction",
+                    task_name="t",
+                    model_name="m",
+                    confidence_cutoff=bad_value,
+                )
 
 
 # ---------------------------------------------------------------------------

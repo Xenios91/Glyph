@@ -43,6 +43,28 @@
             <span id="task-name-hint" class="field-hint">Enter a unique name for this prediction task</span>
         </div>
 
+        <!-- Confidence Cutoff -->
+        <div class="cyber-field">
+            <label for="confidence-cutoff">Confidence Cutoff</label>
+            <div class="control-group">
+                <div class="slider-wrapper">
+                    <input type="range" id="confidence-cutoff" class="cyber-range is-cyan"
+                        min="0" max="100" step="1" value="50"
+                        aria-describedby="confidence-cutoff-val"
+                        aria-label="Confidence cutoff percentage">
+                </div>
+                <span class="value-display is-cyan" id="confidence-cutoff-val" aria-live="polite">50%</span>
+            </div>
+            <div class="precision-input-group">
+                <label for="confidence-cutoff-input" class="sr-only">Exact confidence cutoff value</label>
+                <input type="number" id="confidence-cutoff-input" class="cyber-input precision-input"
+                    min="0" max="100" step="1" value="50"
+                    aria-label="Exact confidence cutoff percentage">
+                <span class="unit-label">%</span>
+            </div>
+            <span id="confidence-cutoff-hint" class="field-hint">Predictions below this confidence are labeled Unknown (0-100)</span>
+        </div>
+
         <!-- Error message container -->
         <div id="create-prediction-error" class="field-error-message is-hidden" role="alert" aria-live="assertive"></div>
 

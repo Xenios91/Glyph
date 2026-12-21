@@ -23,7 +23,12 @@ Pattern semantics per detection method:
 from dataclasses import dataclass
 from typing import Final, Literal
 
-Severity = Literal["Critical", "High", "Medium", "Low"]
+from app.services.scan_catalog_base import (
+    Severity,
+    build_category_index,
+    get_severity_order,
+)
+
 DetectionMethod = Literal["api_call", "string_pattern", "code_heuristic", "import_check"]
 
 
@@ -267,8 +272,7 @@ _NETWORK_C2: list[BehavioralSignatureEntry] = [
         detection_method="string_pattern",
         patterns=(r"https?://|\b(?:\d{1,3}\.){3}\d{1,3}\b",),
         description=(
-            "Contains hardcoded IP addresses or http(s) URLs. Often indicates a "
-            "hardcoded command-and-control endpoint."
+            "Contains hardcoded IP addresses or http(s) URLs. Often indicates a hardcoded command-and-control endpoint."
         ),
         mitre_technique="T1071",
     ),
@@ -452,7 +456,7 @@ _COMMAND_EXECUTION: list[BehavioralSignatureEntry] = [
         detection_method="code_heuristic",
         patterns=(r"(?:\\x[0-9a-fA-F]{2}){4,}",),
         description=(
-            "Contains a run of hex-escaped bytes (e.g. \"\\x41\\x42\\x43\\x44\"), "
+            'Contains a run of hex-escaped bytes (e.g. "\\x41\\x42\\x43\\x44"), '
             "a common way to obfuscate strings such as C2 addresses or commands "
             "from static analysis."
         ),
@@ -494,9 +498,7 @@ _OBFUSCATION_ANTI_ANALYSIS: list[BehavioralSignatureEntry] = [
         category="Obfuscation / Anti-Analysis",
         severity="Critical",
         detection_method="string_pattern",
-        patterns=(
-            r"powershell\s+-enc|cmd\s+/c|rundll32|regsvr32\s+/s\s+/u\s+/i|certutil\s+-decode",
-        ),
+        patterns=(r"powershell\s+-enc|cmd\s+/c|rundll32|regsvr32\s+/s\s+/u\s+/i|certutil\s+-decode",),
         description=(
             "References encoded or indirect command execution strings (e.g., "
             "powershell -enc, cmd /c, rundll32, regsvr32, certutil -decode). A "
@@ -525,15 +527,14 @@ _ALL_ENTRIES: Final[list[BehavioralSignatureEntry]] = (
 
 # Case-insensitive lookup by behavior name and by stable signature id:
 # "debugger presence check" -> entry, "BEHAV-001" -> same entry.
-SIGNATURE_LOOKUP: Final[dict[str, BehavioralSignatureEntry]] = {}
-for _entry in _ALL_ENTRIES:
-    SIGNATURE_LOOKUP.setdefault(_entry.name.lower(), _entry)
-    SIGNATURE_LOOKUP.setdefault(_entry.signature_id.lower(), _entry)
+# Names and signature ids are unique across the catalog, so a plain
+# comprehension yields the same mapping as the previous setdefault loop.
+SIGNATURE_LOOKUP: Final[dict[str, BehavioralSignatureEntry]] = {
+    key: entry for entry in _ALL_ENTRIES for key in (entry.name.lower(), entry.signature_id.lower())
+}
 
 # Category -> list of entries
-CATEGORY_INDEX: Final[dict[str, list[BehavioralSignatureEntry]]] = {}
-for _entry in _ALL_ENTRIES:
-    CATEGORY_INDEX.setdefault(_entry.category, []).append(_entry)
+CATEGORY_INDEX: Final[dict[str, list[BehavioralSignatureEntry]]] = build_category_index(_ALL_ENTRIES)
 
 
 def get_entry(signature_id_or_name: str) -> BehavioralSignatureEntry | None:
@@ -583,28 +584,3 @@ def get_entries_by_category(category: str) -> list[BehavioralSignatureEntry]:
 
     """
     return CATEGORY_INDEX.get(category, [])
-
-
-# Numeric sort order for severity levels (lower = more severe). Shared by
-# get_severity_order so the mapping is allocated once at import, not per call.
-_SEVERITY_ORDER: Final[dict[str, int]] = {
-    "Critical": 0,
-    "High": 1,
-    "Medium": 2,
-    "Low": 3,
-}
-
-
-def get_severity_order(severity: Severity) -> int:
-    """Return numeric sort order for a severity level.
-
-    Lower numbers indicate higher severity.
-
-    Args:
-        severity: The severity level string.
-
-    Returns:
-        Integer sort order (Critical=0, High=1, Medium=2, Low=3).
-
-    """
-    return _SEVERITY_ORDER.get(severity, 99)

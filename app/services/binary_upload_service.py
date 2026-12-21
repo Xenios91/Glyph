@@ -85,25 +85,6 @@ class BinaryUploadService:
         return Path(filename).name
 
     @staticmethod
-    def validate_file_size(file_size: int) -> None:
-        """Validate file size against configured maximum.
-
-        Args:
-            file_size: Size of the file in bytes.
-
-        Raises:
-            ValidationError: If file exceeds maximum allowed size.
-
-        """
-        settings = get_settings()
-        max_file_size_bytes = settings.max_file_size_mb * 1024 * 1024
-        if file_size > max_file_size_bytes:
-            actual_size_mb = file_size / (1024 * 1024)
-            raise ValidationError(
-                f"File size ({actual_size_mb:.2f}MB) exceeds maximum allowed ({settings.max_file_size_mb}MB)",
-            )
-
-    @staticmethod
     def check_disk_space(file_size: int, upload_folder: str) -> None:
         """Check if there is sufficient disk space for the upload.
 
@@ -145,19 +126,29 @@ class BinaryUploadService:
             ValidationError: If file exceeds maximum size.
             OSError: If write fails.
 
+        On any failure the partially written file is removed before the
+        exception propagates, so no garbage is left in the upload folder.
+
         """
         chunk_size = 1024 * 1024  # 1MB chunks
         file_size = 0
 
-        with open(file_path, "wb") as f:
-            while True:
-                chunk = await file_stream.read(chunk_size)
-                if not chunk:
-                    break
-                f.write(chunk)
-                file_size += len(chunk)
-                if file_size > max_size:
-                    raise ValidationError(f"File size ({file_size / (1024 * 1024):.2f}MB) exceeds maximum allowed")
+        try:
+            with open(file_path, "wb") as f:
+                while True:
+                    chunk = await file_stream.read(chunk_size)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    file_size += len(chunk)
+                    if file_size > max_size:
+                        raise ValidationError(f"File size ({file_size / (1024 * 1024):.2f}MB) exceeds maximum allowed")
+        except Exception:
+            # Remove the partially written file so a failed upload does not
+            # leak garbage into the upload folder (mirrors the cleanup done in
+            # the MIME-rejection branch of upload_binary).
+            await BinaryUploadService.cleanup_file(file_path)
+            raise
         return file_size
 
     @staticmethod
@@ -221,10 +212,12 @@ class BinaryUploadService:
 
         mime_type = magic.from_buffer(header, mime=True)
 
-        # Override MIME type for .bin files
-        if filename.lower().endswith(".bin"):
-            mime_type = "application/x-sharedlib"
-
+        # NOTE: The MIME type is validated as detected from the file content.
+        # A previous version overrode the detected type to
+        # "application/x-sharedlib" for any client-supplied filename ending in
+        # ".bin", which let arbitrary non-binary content (scripts, archives,
+        # text) bypass the ALLOWED_MIME_TYPES check below. Raw binary blobs are
+        # still accepted because "application/octet-stream" is in the whitelist.
         if mime_type not in ALLOWED_MIME_TYPES:
             await self.cleanup_file(file_path)
             raise ValidationError(f"File type '{mime_type}' not allowed. Expected binary/ELF format")
@@ -253,6 +246,28 @@ class BinaryUploadService:
         )
         return binary_id, file_path
 
+    async def _get_owned_binary(self, binary_id: int, user_id: int) -> Any:
+        """Fetch a binary and validate that the requesting user owns it.
+
+        Args:
+            binary_id: The binary to fetch.
+            user_id: The requesting user's ID.
+
+        Returns:
+            The Binary ORM object.
+
+        Raises:
+            BinaryNotFoundError: If binary doesn't exist.
+            BinaryAccessError: If user doesn't own the binary.
+
+        """
+        binary = await BinaryRepository.get(binary_id)
+        if binary is None:
+            raise BinaryNotFoundError(binary_id)
+        if binary.uploaded_by != user_id:
+            raise BinaryAccessError(binary_id, user_id)
+        return binary
+
     async def delete_binary(self, binary_id: int, user_id: int) -> None:
         """Delete binary with ownership validation and file cleanup.
 
@@ -265,11 +280,7 @@ class BinaryUploadService:
             BinaryAccessError: If user doesn't own the binary.
 
         """
-        binary = await BinaryRepository.get(binary_id)
-        if binary is None:
-            raise BinaryNotFoundError(binary_id)
-        if binary.uploaded_by != user_id:
-            raise BinaryAccessError(binary_id, user_id)
+        binary = await self._get_owned_binary(binary_id, user_id)
 
         # Clean up file from disk
         await self.cleanup_file(binary.file_path)
@@ -293,12 +304,7 @@ class BinaryUploadService:
             BinaryAccessError: If user doesn't own the binary.
 
         """
-        binary = await BinaryRepository.get(binary_id)
-        if binary is None:
-            raise BinaryNotFoundError(binary_id)
-        if binary.uploaded_by != user_id:
-            raise BinaryAccessError(binary_id, user_id)
-        return binary
+        return await self._get_owned_binary(binary_id, user_id)
 
     async def list_binaries(
         self,

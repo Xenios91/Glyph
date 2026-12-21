@@ -12,6 +12,7 @@ Modules:
     database: ORM models, repositories, and session management.
     processing: Pipeline framework and task management.
     services: Business logic services.
+    stubs: Type stubs for third-party libraries (pyghidra).
     utils: Shared utilities and helpers.
     web: Web UI endpoints.
 """

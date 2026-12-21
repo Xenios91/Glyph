@@ -8,6 +8,7 @@ Components:
 - dependencies: FastAPI dependency injection for authentication
 - endpoints: Authentication API endpoints
 - schemas: Pydantic schemas for authentication data
+- credential_verification: Shared credential verification for API and web login
 - security_logger: Login failure tracking and security event logging
 
 Import from the submodules directly (e.g. ``app.auth.dependencies``).

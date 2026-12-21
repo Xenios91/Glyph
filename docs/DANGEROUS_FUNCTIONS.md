@@ -17,14 +17,18 @@ The catalog ([`app/services/dangerous_functions_catalog.py`](../app/services/dan
 
 | Category | Examples |
 |----------|----------|
-| Memory Manipulation | `VirtualAllocEx`, `WriteProcessMemory`, `HeapCreate` |
-| Buffer Overflow | `strcpy`, `strcat`, `sprintf`, `gets`, `scanf` |
-| Integer Overflow | `atoi`, `strtol`, `wcstol` |
-| Race Conditions | `tmpfile`, `tempnam`, `mktemp` |
-| Cryptographic Weakness | `MD5_Init`, `SHA1_Update`, `RC4_setkey` |
-| Information Disclosure | `getenv`, `system`, `popen` |
-| Privilege Escalation | `SetTokenInformation`, `AdjustTokenPrivileges` |
-| Code Injection | `eval`, `exec`, `WScript.Shell` |
+| Buffer Overflow | `gets`, `strcpy`, `strcat`, `sprintf`, `vsprintf` |
+| Command Injection | `system`, `popen`, `exec`, `execvp`, `execl` |
+| Command Invocation | `execlp` |
+| Cryptographic Weakness | `MD5_Init`, `MD5_Update`, `MD5_Final`, `SHA1_Init`, `DES_set_key` |
+| Format String | `printf`, `fprintf`, `sprintf`, `snprintf`, `syslog` |
+| Information Leak | `getenv`, `getpwuid`, `getlogin`, `getpid`, `gethostname` |
+| Integer Overflow | `atoi`, `atol`, `atoll`, `atof`, `strtoul` |
+| Memory Corruption | `memalign`, `realloc`, `free`, `memcpy`, `memmove` |
+| Network Security | `bind`, `listen`, `accept` |
+| Path Traversal | `chdir`, `chmod`, `chown`, `rename`, `unlink` |
+| Race Condition | `tmpnam`, `tempnam`, `mktemp` |
+| Thread Safety | `strtok`, `gmtime`, `localtime`, `ctime`, `asctime` |
 
 Each catalog entry includes:
 
@@ -44,6 +48,8 @@ Each catalog entry includes:
 | GET | `/api/v1/dangerous-functions/available-models` | List scannable models |
 | POST | `/api/v1/dangerous-functions/scan` | Run a scan |
 | GET | `/api/v1/dangerous-functions/scan-results` | Retrieve the last stored scan report for a target (null data when none) |
+| POST | `/api/v1/dangerous-functions/taint-analysis` | Run taint analysis for a single dangerous function finding |
+| POST | `/api/v1/dangerous-functions/taint-analysis/batch` | Run taint analysis for all findings of a scanned binary |
 | POST | `/api/v1/dangerous-functions/llm-analysis` | Analyze findings with the configured LLM endpoint |
 | GET | `/api/v1/dangerous-functions/llm-results` | Retrieve stored LLM analysis results |
 | DELETE | `/api/v1/dangerous-functions/llm-results` | Delete stored LLM analysis results for a target (keeps the scan report) |
@@ -150,7 +156,7 @@ The LLM endpoint is configured on the **Profile** page (LLM tab, with a one-clic
 | `api_path` | `/v1/chat/completions` | Path of the chat completions endpoint |
 | `model` | `llama3` | Model name sent in each request |
 | `api_key` | *(empty)* | Sent as `Authorization: Bearer <key>` |
-| `timeout_seconds` | `900.0` | Per-request timeout (settings minimum is 60; the `/save` endpoint validates 5–600) |
+| `timeout_seconds` | `600.0` | Per-request timeout (settings minimum is 60; the `/save` endpoint validates 5–600) |
 | `temperature` | `0.1` | Sampling temperature, 0.0-2.0 |
 | `max_tokens` | *(none)* | Maximum tokens to generate per completion |
 | `max_concurrent` | `5` | Maximum parallel analysis requests, 1-20 |
@@ -369,12 +375,105 @@ curl -X POST http://localhost:8000/api/v1/dangerous-functions/taint-analysis \
 
 A sink with no callers is a valid (empty) report: `total_tainted_callers` is `0` and the lists are empty.
 
+### Running Batch Taint Analysis
+
+For a whole scan, `POST /taint-analysis/batch` analyzes every finding of a single binary in one request. The binary's call graph is built once and reused across findings (findings that share a sink reuse the same traversal), so a batch is far cheaper than firing the single-finding endpoint per row.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/dangerous-functions/taint-analysis/batch \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "binaryId": 5,
+    "findings": [
+      { "function_name": "strcpy", "containing_function": "FUN_00401230" },
+      { "function_name": "system", "containing_function": "FUN_00402000" }
+    ]
+  }'
+```
+
+- `binaryId` (required): Database ID of the binary containing the sinks.
+- `findings` (required, 1–1000 entries): Each entry is `{ "function_name": str, "containing_function": str | null }`, matching the scan findings for that binary.
+
+**Response:** `200 OK`
+
+```json
+{
+  "success": true,
+  "data": {
+    "binary_id": 5,
+    "findings": [
+      {
+        "binary_id": 5,
+        "function_name": "strcpy",
+        "containing_function": "FUN_00401230",
+        "sink_function": "FUN_00401230",
+        "status": "success",
+        "user_impacted": true,
+        "total_tainted_callers": 2,
+        "entry_points_reaching_sink": ["main"],
+        "input_receivers_reaching_sink": ["read_input"],
+        "tainted_callers": [ { "function_name": "main", "depth": 2 } ],
+        "paths": [["main", "read_input", "FUN_00401230"]],
+        "error": null
+      },
+      {
+        "binary_id": 5,
+        "function_name": "system",
+        "containing_function": "FUN_00402000",
+        "sink_function": "FUN_00402000",
+        "status": "error",
+        "user_impacted": false,
+        "total_tainted_callers": 0,
+        "entry_points_reaching_sink": [],
+        "input_receivers_reaching_sink": [],
+        "tainted_callers": [],
+        "paths": [],
+        "error": "Sink function 'FUN_00402000' not found in binary 5"
+      }
+    ],
+    "summary": {
+      "total": 2,
+      "succeeded": 1,
+      "failed": 1,
+      "user_impacted_count": 1
+    }
+  },
+  "message": "Batch taint analysis complete: 1/2 succeeded, 1 sink(s) reachable from user input"
+}
+```
+
+- **`user_impacted`** — `true` when at least one entry point or input receiver can reach the sink (i.e., user-controllable input can plausibly reach the dangerous call). This is the value shown by the Taint column checkbox.
+- **`status`** — `"success"` when the sink was resolved and analyzed, `"error"` when the sink is not a function of the binary (with the reason in `error`).
+- **`summary`** — aggregate counts for the batch, including `user_impacted_count`.
+
+**Errors:**
+- `404` — The binary does not exist.
+- `403` — The binary is owned by a different user.
+- `422` — Missing `binaryId`, an empty `findings` list, more than 1000 findings, or an unexpected field.
+
+A per-finding error (e.g., a sink not in the binary) does **not** fail the request: it is reported in that finding's `status`/`error` fields, and the batch still returns `200`.
+
+The batch results are persisted on the target's stored scan report (`taint_json`), so re-opening a stored scan re-populates the Taint column. A fresh scan resets the stored taint results.
+
 ### Scanner Page
 
-The scanner page (`/getDangerousFunctions`) exposes taint analysis as a per-finding action:
+The scanner page (`/getDangerousFunctions`) exposes taint analysis at two levels:
+
+**Per finding**
 
 - **Run Taint Analysis** button — lives in the finding-details (context) modal, which opens when a result row is clicked. It is enabled only when the scan target type is **binary** and a row is open; for model or task targets it is disabled with the tooltip *"Taint analysis requires a binary target"* (a `binaryId` only exists for binary targets).
 - **Taint modal** — clicking the button POSTs to `POST /taint-analysis` and opens a modal showing the sink, the containing function, the target binary, the count of potentially tainted callers, the entry points and input receivers that can reach the sink, a table of tainted callers, and the enumerated taint paths.
+
+**For all findings**
+
+- **Run Taint Analysis** button — sits in the scanner controls. It becomes enabled once a scan has produced findings for a **binary** target (and is disabled while a scan or taint request is in flight). Clicking it POSTs to `POST /taint-analysis/batch` with every finding of the current scan. While the request is in flight the button shows a loading label and each row's Taint cell shows a spinner.
+- **Taint column** — the scan results table has a **Taint** column (sortable, like the other columns). For each finding it shows:
+  - a placeholder dash before analysis runs,
+  - a spinner while the analysis is in flight,
+  - an **Error** button when the sink could not be resolved (clicking it opens the taint modal with the error), or
+  - a **status badge** once the analysis succeeds — *"User-reachable"* when `user_impacted` is true (user input can reach the sink), *"Not reachable"* otherwise. Clicking the badge opens the taint modal for that finding.
+- Sorting by the Taint column orders user-reachable findings first, then non-reachable, then errors, then pending, then not-yet-analyzed.
 
 ## Severity Levels
 
@@ -411,9 +510,9 @@ curl -X POST http://localhost:8000/api/v1/tasks/execute \
 - **LLM Result Repository**: [`app/database/llm_result_repository.py`](../app/database/llm_result_repository.py)
 - **LLM Configuration**: [`LLMConfig`](../app/config/settings.py) — OpenAI-compatible endpoint settings (the `llm` block in `config.yml`)
 - **Key Classes**:
-  - [`ScanResult`](../app/services/dangerous_function_scanner.py:24) — Individual finding
-  - [`ScanReport`](../app/services/dangerous_function_scanner.py:83) — Aggregated report
-  - [`scan_functions()`](../app/services/dangerous_function_scanner.py:167) — Core scanning function
-  - [`generate_report()`](../app/services/dangerous_function_scanner.py:328) — Report aggregation
-  - [`analyze_findings()`](../app/services/llm_analysis_service.py:454) — LLM analysis fan-out for a batch of findings
-  - [`test_llm_connection()`](../app/services/llm_analysis_service.py:350) — LLM endpoint connectivity test
+  - [`ScanResult`](../app/services/dangerous_function_scanner.py) — Individual finding
+  - [`ScanReport`](../app/services/dangerous_function_scanner.py) — Aggregated report
+  - [`scan_functions()`](../app/services/dangerous_function_scanner.py) — Core scanning function
+  - [`generate_report()`](../app/services/dangerous_function_scanner.py) — Report aggregation
+  - [`analyze_findings()`](../app/services/llm_analysis_service.py) — LLM analysis fan-out for a batch of findings
+  - [`test_llm_connection()`](../app/services/llm_analysis_service.py) — LLM endpoint connectivity test

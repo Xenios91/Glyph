@@ -11,7 +11,7 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models import APIKey, User
+from app.database.models import APIKey, RefreshToken, User
 
 
 class PasswordHasherService:
@@ -222,6 +222,58 @@ class UserRepository:
         await self.db.delete(user)
         await self.db.flush()
         return True
+
+
+class RefreshTokenRepository:
+    """Repository for the per-user current-refresh-token revocation store.
+
+    Only one row exists per user at a time. Rotating the token replaces the
+    stored ``token_jti``, which immediately invalidates the previous token.
+    """
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def set_current(self, user_id: int, token_jti: str) -> None:
+        """Store the given ``jti`` as the user's current refresh token.
+
+        Upserts by ``user_id`` so rotation replaces the previous token.
+        Callers rely on the session's commit to persist the change.
+
+        Args:
+            user_id: The user the token belongs to.
+            token_jti: The ``jti`` claim of the newly issued refresh token.
+
+        """
+        existing = await self.get_by_user_id(user_id)
+        if existing is None:
+            self.db.add(RefreshToken(user_id=user_id, token_jti=token_jti))
+        else:
+            existing.token_jti = token_jti
+        await self.db.flush()
+
+    async def get_by_user_id(self, user_id: int) -> RefreshToken | None:
+        """Return the user's current refresh-token row, or ``None``."""
+        stmt = select(RefreshToken).where(RefreshToken.user_id == user_id)
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_current_jti(self, user_id: int) -> str | None:
+        """Return the stored ``jti`` for the user, or ``None`` if no token is stored."""
+        row = await self.get_by_user_id(user_id)
+        return row.token_jti if row is not None else None
+
+    async def is_valid(self, user_id: int, token_jti: str) -> bool:
+        """Return ``True`` if ``token_jti`` is the user's currently stored token."""
+        stored = await self.get_current_jti(user_id)
+        return stored is not None and stored == token_jti
+
+    async def revoke(self, user_id: int) -> None:
+        """Delete the user's current refresh-token row (logout / password change)."""
+        row = await self.get_by_user_id(user_id)
+        if row is not None:
+            await self.db.delete(row)
+            await self.db.flush()
 
 
 class APIKeyRepository:

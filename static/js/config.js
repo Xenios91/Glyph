@@ -291,4 +291,4 @@ function initConfigPage() {
     }
 
 // Initialize when DOM is ready using shared utility
-onDomReady(initConfigPage);
+window.Glyph.common.onDomReady(initConfigPage);

@@ -14,9 +14,6 @@ __pycache__/
 *$py.class
 *.so
 build/
-dist/
-*.egg-info/
-.eggs/
 glyph_venv/
 .venv/
 venv/

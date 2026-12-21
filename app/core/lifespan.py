@@ -27,7 +27,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     On shutdown:
         1. Stop event watcher
         2. Dispose database engines
-        3. Close loguru handlers
+        3. Flush pending log messages (loguru complete)
 
     Args:
         app: The FastAPI application instance.

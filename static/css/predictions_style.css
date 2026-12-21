@@ -24,21 +24,6 @@
     margin-bottom: 1.5rem;
 }
 
-.center-contents h2 {
-    font-family: var(--font-display);
-    font-size: var(--text-sm);  /* Changed from 0.75rem to use variable (14px) */
-    letter-spacing: 0.08em;  /* Reduced from 0.15em for better readability */
-    color: var(--cyan-bright);
-    text-shadow:
-        0 0 10px rgba(168, 236, 236, 0.30),
-        2px 2px 0 var(--magenta-dim);
-    margin: 0;
-    padding-bottom: 0.75rem;
-    padding-left: 1rem;
-    padding-right: 1rem;
-    border-bottom: 1px solid var(--cyan-dim);
-}
-
 /* ── Actions spacer (moved from inline style) ───────────────── */
 .predictions-actions-spacer {
     margin-top: 1.5rem;
@@ -120,28 +105,28 @@
     width: 100%;
     max-width: 1200px;
     margin-top: 1.5rem;
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: flex-start !important;
-    align-items: stretch !important;
-    gap: 0 !important;
-    min-height: unset !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    gap: 0;
+    min-height: unset;
 }
 
 .cyber-table-responsive {
     width: 100%;
     max-width: 1200px;
-    overflow-x: auto !important;
-    overflow-y: auto !important;
+    overflow-x: auto;
+    overflow-y: auto;
     flex: 1;
     min-height: 200px;
-    max-height: none !important;
+    max-height: none;
     background: transparent;
     position: relative;
     padding: 0.5rem 0;
     margin: 0;
     -webkit-overflow-scrolling: touch;
-    display: block !important;
+    display: block;
     box-sizing: border-box;
     pointer-events: auto;
 }
@@ -194,22 +179,22 @@
 
 /* ── Table ───────────────────────────────────────────────────── */
 .cyber-table {
-    width: 100% !important;
-    min-width: 100% !important;
-    border-collapse: collapse !important;
+    width: 100%;
+    min-width: 100%;
+    border-collapse: collapse;
     font-family: var(--font-body);
     font-size: var(--text-sm);
     line-height: 1.8;
     background: transparent;
-    display: table !important;
-    table-layout: auto !important;
+    display: table;
+    table-layout: auto;
 }
 
 .cyber-table thead {
     position: sticky;
     top: 0;
     z-index: 10;
-    background: var(--bg-surface) !important;
+    background: var(--bg-surface);
 }
 
 .cyber-table thead tr {
@@ -218,14 +203,14 @@
 
 .cyber-table thead td,
 .cyber-table thead th {
-    font-family: 'Press Start 2P', monospace !important;
-    font-size: var(--text-xs) !important;
+    font-family: 'Press Start 2P', monospace;
+    font-size: var(--text-xs);
     letter-spacing: 0.08em;
-    color: var(--yellow) !important;
-    padding: 0.75rem 1rem !important;
-    text-align: left !important;
-    border: 2px solid var(--cyan-dim) !important;
-    background: var(--bg-surface) !important;
+    color: var(--yellow);
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border: 2px solid var(--cyan-dim);
+    background: var(--bg-surface);
 }
 
 .cyber-table thead td:last-child,
@@ -240,12 +225,15 @@
 }
 
 .cyber-table tbody tr:hover {
+    /* !important kept: canonical `.cyber-table tbody tr:nth-child(even):hover` has
+       higher specificity (0,3,2) than this rule (0,2,2) and would otherwise override
+       the 0.05 hover tint with 0.08 on even rows. */
     background: rgba(125, 216, 216, 0.05) !important;
     outline: 1px solid rgba(125, 216, 216, 0.18);
 }
 
 .cyber-table tbody tr.is-selected {
-    background: rgba(125, 216, 216, 0.12) !important;
+    background: rgba(125, 216, 216, 0.12);
     outline: 1px solid rgba(125, 216, 216, 0.35);
 }
 
@@ -254,29 +242,29 @@
 }
 
 .cyber-table tbody td {
-    font-family: var(--font-body) !important;
-    font-size: var(--text-sm) !important;
-    color: var(--text-primary) !important;
-    padding: 0.75rem 1rem !important;
-    border: 2px solid var(--cyan-dim) !important;
-    background: transparent !important;
+    font-family: var(--font-body);
+    font-size: var(--text-sm);
+    color: var(--text-primary);
+    padding: 0.75rem 1rem;
+    border: 2px solid var(--cyan-dim);
+    background: transparent;
     letter-spacing: 0.04em;
     white-space: nowrap;
 }
 
 /* ── Checkbox column ─────────────────────────────────────────── */
 .checkbox-column {
-    width: 40px !important;
-    min-width: 40px !important;
-    text-align: center !important;
-    padding: 0.75rem 0.5rem !important;
+    width: 40px;
+    min-width: 40px;
+    text-align: center;
+    padding: 0.75rem 0.5rem;
 }
 
 .checkbox-cell {
-    width: 40px !important;
-    min-width: 40px !important;
-    text-align: center !important;
-    padding: 0.5rem !important;
+    width: 40px;
+    min-width: 40px;
+    text-align: center;
+    padding: 0.5rem;
 }
 
 /* ── Custom checkbox styling ─────────────────────────────────── */
@@ -337,7 +325,7 @@
 
 /* address column */
 .cyber-table tbody td:nth-child(2) {
-    color: var(--cyan) !important;
+    color: var(--cyan);
     letter-spacing: 0.08em;
 }
 
@@ -361,14 +349,14 @@
 
 /* ── Token Display Container ─────────────────────────────────── */
 .token-scroll {
-    width: 100% !important;
-    max-width: 100% !important;
+    width: 100%;
+    max-width: 100%;
 }
 
 /* For prediction function details page - side by side layout */
 #model_tokens_div,
 #prediction_tokens_div {
-    max-width: 450px !important;
+    max-width: 450px;
     margin: 2%;
 }
 
@@ -398,21 +386,21 @@
 @media (max-width: 1024px) {
     #model_tokens_div,
     #prediction_tokens_div {
-        max-width: 400px !important;
+        max-width: 400px;
     }
 }
 
 @media (max-width: 768px) {
     #model_tokens_div,
     #prediction_tokens_div {
-        max-width: 100% !important;
+        max-width: 100%;
     }
 }
 
 @media (max-width: 480px) {
     .token-scroll {
-        width: 95% !important;
-        max-width: 95% !important;
+        width: 95%;
+        max-width: 95%;
     }
 }
 

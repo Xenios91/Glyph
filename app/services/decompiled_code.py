@@ -11,7 +11,7 @@ defined here and re-exported by the scanners that use them.
 """
 
 import re
-from typing import Final
+from typing import Any, Final
 
 # Evidence display limits: at most this many statements, each at most this
 # many characters.
@@ -21,6 +21,30 @@ MAX_EVIDENCE_LENGTH: Final[int] = 300
 # Quoted string literals, including wide (L"...") literals. Handles escaped
 # quotes and backslashes inside the literal.
 _STRING_LITERAL_RE = re.compile(r'(?:L|l)?"((?:[^"\\]|\\.)*)"')
+
+
+def _extract_tokens(func_info: dict[str, Any]) -> list[str]:
+    """Extract the decompiled token list from a function dict.
+
+    Supports both the ``tokenList`` key (a list of tokens, as produced by
+    ``binary_function_to_dict`` and model/pipeline function rows) and the
+    legacy ``tokens`` key (a whitespace-separated code string, as stored in
+    prediction payloads).
+
+    Args:
+        func_info: A function dictionary.
+
+    Returns:
+        The token list, or an empty list when the function has no code.
+
+    """
+    tokens = func_info.get("tokenList")
+    if isinstance(tokens, (list, tuple)):
+        return [str(t) for t in tokens]
+    tokens_text = func_info.get("tokens")
+    if isinstance(tokens_text, str) and tokens_text.strip():
+        return tokens_text.split()
+    return []
 
 
 def _normalize_code_text(tokens: list[str]) -> str:
@@ -95,3 +119,24 @@ def _extract_string_literals(code_text: str) -> list[str]:
 
     """
     return [m.group(1) for m in _STRING_LITERAL_RE.finditer(code_text)]
+
+
+def _is_outside_string_literal(code_text: str, index: int) -> bool:
+    """Heuristically report whether a position is outside a quoted string.
+
+    Counts the double-quote characters before ``index`` (ignoring escaped
+    quotes); an even count means the position is outside a string literal.
+    Used to avoid matching function-pointer references that only appear
+    inside string literals.
+
+    Args:
+        code_text: Whitespace-normalized decompiled code.
+        index: Position in ``code_text`` to test.
+
+    Returns:
+        True when the position is outside a quoted string literal.
+
+    """
+    preceding_text = code_text[:index]
+    quote_count = preceding_text.count('"') - preceding_text.count('\\"')
+    return quote_count % 2 == 0

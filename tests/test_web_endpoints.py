@@ -121,7 +121,7 @@ class TestWebEndpoints:
     def test_get_models_json_response(self, mock_task_manager: Any, mock_ml_repo: Any, web_client: TestClient) -> None:
         """Test get models endpoint returns JSON for API clients."""
         mock_ml_repo.get_models_list_for_user = AsyncMock(return_value=["model1", "model2"])
-        mock_task_manager.get_all_status.return_value = {}
+        mock_task_manager.get_status_for_user.return_value = {}
 
         response = web_client.get(
             "/getModels",
@@ -138,7 +138,7 @@ class TestWebEndpoints:
     def test_get_models_html_response(self, mock_task_manager: Any, mock_ml_repo: Any, web_client: TestClient) -> None:
         """Test get models endpoint returns HTML for browsers."""
         mock_ml_repo.get_models_list_for_user = AsyncMock(return_value=["model1", "model2"])
-        mock_task_manager.get_all_status.return_value = {}
+        mock_task_manager.get_status_for_user.return_value = {}
 
         response = web_client.get(
             "/getModels",
@@ -216,15 +216,22 @@ class TestWebEndpoints:
     @patch("app.services.prediction_service.PredictionRepository")
     @patch("app.web.endpoints.web.PredictionRepository")
     @patch("app.web.endpoints.web.FunctionRepository")
-    def test_get_prediction_details_function_not_found(
+    def test_get_prediction_details_model_function_not_found(
         self,
         mock_func_repo: Any,
         mock_pred_repo: Any,
         mock_service_pred_repo: Any,
         web_client: TestClient,
     ) -> None:
-        """Test get prediction details returns 404 when function not found."""
+        """Test get prediction details returns 200 with a placeholder when the model function is missing.
+
+        The model function lookup is optional - the predicted binary may not be
+        the (or the same as) the binary used during model training, so the
+        function may not exist in the functions DB. Prediction details should
+        still be displayed with a placeholder in place of the model tokens.
+        """
         mock_func_repo.get = AsyncMock(return_value=None)
+        mock_pred_repo.get_owner = AsyncMock(return_value=1)
         mock_service_pred_repo.get_prediction_function = AsyncMock(
             return_value={
                 "tokens": "prediction tokens",
@@ -241,7 +248,10 @@ class TestWebEndpoints:
             headers={"Accept": "application/json"},
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 200
+        data = response.json()
+        assert "Model function not found" in data["model_tokens"]
+        assert "prediction tokens" in data["prediction_tokens"]
 
     @patch("app.services.prediction_service.PredictionRepository")
     @patch("app.web.endpoints.web.PredictionRepository")
@@ -358,10 +368,22 @@ class TestWebEndpoints:
         assert response.status_code == 200
         assert "text/html" in response.headers.get("content-type", "")
 
+    @patch("app.services.prediction_service.PredictionRepository")
+    @patch("app.web.endpoints.web.PredictionRepository")
     @patch("app.web.endpoints.web.FunctionRepository")
-    def test_get_prediction_details_type_error(self, mock_func_repo: Any, web_client: TestClient) -> None:
+    def test_get_prediction_details_type_error(
+        self,
+        mock_func_repo: Any,
+        mock_pred_repo: Any,
+        mock_service_pred_repo: Any,
+        web_client: TestClient,
+    ) -> None:
         """Test get prediction details returns 400 on TypeError."""
         mock_func_repo.get = AsyncMock(side_effect=TypeError("bad data"))
+        mock_pred_repo.get_owner = AsyncMock(return_value=1)
+        mock_service_pred_repo.get_prediction_function = AsyncMock(
+            return_value={"tokens": "prediction tokens"},
+        )
 
         response = web_client.get(
             "/getPredictionDetails",
@@ -374,6 +396,56 @@ class TestWebEndpoints:
         )
 
         assert response.status_code == 400
+
+    @patch("app.services.prediction_service.PredictionRepository")
+    @patch("app.web.endpoints.web.PredictionRepository")
+    @patch("app.web.endpoints.web.FunctionRepository")
+    def test_get_prediction_details_lookup_by_predicted_label(
+        self,
+        mock_func_repo: Any,
+        mock_pred_repo: Any,
+        mock_service_pred_repo: Any,
+        web_client: TestClient,
+    ) -> None:
+        """The original function is looked up by the predicted label, not the URL name.
+
+        When the predicted binary differs from the training binary, the URL
+        carries the predicted binary's function name while the functions DB is
+        keyed by the training binary's name. The prediction row stores the
+        model's predicted label (a training-binary name) under "prediction".
+        The endpoint must use that label to locate the original function so
+        both binaries can be shown side by side.
+        """
+        mock_model_info = Mock()
+        mock_model_info.tokens = "original training tokens"
+        mock_model_info.user_id = 1
+        mock_func_repo.get = AsyncMock(return_value=mock_model_info)
+        mock_pred_repo.get_owner = AsyncMock(return_value=1)
+        # The prediction row carries a label that differs from the URL name.
+        mock_service_pred_repo.get_prediction_function = AsyncMock(
+            return_value={
+                "tokens": "predicted binary tokens",
+                "prediction": "original_func_name",
+            },
+        )
+
+        response = web_client.get(
+            "/getPredictionDetails",
+            params={
+                "model_name": "test_model",
+                "function_name": "predicted_func_name",
+                "task_name": "test_task",
+            },
+            headers={"Accept": "application/json"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        # The original function tokens (looked up by label) are returned.
+        assert "original training tokens" in data["model_tokens"]
+        assert "predicted binary tokens" in data["prediction_tokens"]
+        # The lookup used the predicted label, not the URL function name.
+        mock_func_repo.get.assert_awaited_once_with("test_model", "original_func_name")
 
     def test_dangerous_functions_page(self, web_client: TestClient) -> None:
         """Test dangerous functions page loads."""
@@ -405,17 +477,6 @@ class TestWebEndpoints:
         """Test binary detail page loads."""
         response = web_client.get(
             "/binary/42",
-            headers={"Accept": "text/html"},
-        )
-        assert response.status_code == 200
-
-    @patch("app.web.endpoints.web.ModelRepository")
-    def test_run_task_page(self, mock_ml_repo: Any, web_client: TestClient) -> None:
-        """Test run task page loads."""
-        mock_ml_repo.get_models_list_for_user = AsyncMock(return_value=["model1"])
-        response = web_client.get(
-            "/run-task",
-            params={"binary_id": 1, "binary_name": "test.bin"},
             headers={"Accept": "text/html"},
         )
         assert response.status_code == 200
@@ -547,12 +608,16 @@ class TestWebEndpoints:
             assert response.status_code == 307
 
     # Tests for login POST handler (lines 283-331)
+    @patch("app.web.endpoints.web.RefreshTokenRepository")
     @patch("app.web.endpoints.web.get_settings")
     def test_login_submit_success(
         self,
         mock_get_settings: Any,
+        mock_refresh_repo_cls: Any,
     ) -> None:
         """Test successful login with form data."""
+        mock_refresh_repo_cls.return_value.set_current = AsyncMock()
+
         from app.auth.dependencies import get_db, get_jwt_handler, get_optional_user
         from app.web.endpoints.web import router as web_router
         from fastapi import FastAPI
@@ -576,7 +641,7 @@ class TestWebEndpoints:
         mock_user = Mock()
         mock_user.id = 1
         mock_user.is_active = True
-        with patch("app.web.endpoints.web.UserRepository") as mock_user_repo_cls:
+        with patch("app.auth.credential_verification.UserRepository") as mock_user_repo_cls:
             mock_user_repo = Mock()
             mock_user_repo.verify_credentials = AsyncMock(return_value=mock_user)
             mock_user_repo_cls.return_value = mock_user_repo
@@ -599,12 +664,16 @@ class TestWebEndpoints:
                 )
                 assert response.status_code == 303
 
+    @patch("app.web.endpoints.web.RefreshTokenRepository")
     @patch("app.web.endpoints.web.get_settings")
     def test_login_submit_json_body(
         self,
         mock_get_settings: Any,
+        mock_refresh_repo_cls: Any,
     ) -> None:
         """Test successful login with JSON body."""
+        mock_refresh_repo_cls.return_value.set_current = AsyncMock()
+
         from app.auth.dependencies import get_db, get_jwt_handler, get_optional_user
         from app.web.endpoints.web import router as web_router
         from fastapi import FastAPI
@@ -628,7 +697,7 @@ class TestWebEndpoints:
         mock_user = Mock()
         mock_user.id = 1
         mock_user.is_active = True
-        with patch("app.web.endpoints.web.UserRepository") as mock_user_repo_cls:
+        with patch("app.auth.credential_verification.UserRepository") as mock_user_repo_cls:
             mock_user_repo = Mock()
             mock_user_repo.verify_credentials = AsyncMock(return_value=mock_user)
             mock_user_repo_cls.return_value = mock_user_repo
@@ -664,7 +733,7 @@ class TestWebEndpoints:
         async def mock_db_gen():
             yield mock_db
 
-        with patch("app.web.endpoints.web.UserRepository") as mock_user_repo_cls:
+        with patch("app.auth.credential_verification.UserRepository") as mock_user_repo_cls:
             mock_user_repo = Mock()
             mock_user_repo.verify_credentials = AsyncMock(return_value=None)
             mock_user_repo_cls.return_value = mock_user_repo
@@ -703,7 +772,7 @@ class TestWebEndpoints:
         mock_user = Mock()
         mock_user.id = 1
         mock_user.is_active = False
-        with patch("app.web.endpoints.web.UserRepository") as mock_user_repo_cls:
+        with patch("app.auth.credential_verification.UserRepository") as mock_user_repo_cls:
             mock_user_repo = Mock()
             mock_user_repo.verify_credentials = AsyncMock(return_value=mock_user)
             mock_user_repo_cls.return_value = mock_user_repo

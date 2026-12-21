@@ -607,9 +607,8 @@ class TestPredictStep_Errors:
         assert "Prediction failed" in result.error
 
     @patch("app.processing.steps.ModelRepository")
-    @patch("app.processing.steps.get_settings")
-    async def test_execute_low_probability_becomes_unknown(self, mock_get_settings: Any, mock_persistence: Any) -> None:
-        """Test that predictions below threshold become Unknown."""
+    async def test_execute_low_probability_becomes_unknown(self, mock_persistence: Any) -> None:
+        """Test that predictions below the context-provided cutoff become Unknown."""
         from unittest.mock import AsyncMock
 
         import numpy as np
@@ -624,10 +623,6 @@ class TestPredictStep_Errors:
 
         mock_persistence.load_model = AsyncMock(return_value=(mock_model, mock_encoder))
 
-        mock_settings = MagicMock()
-        mock_settings.prediction_probability_threshold = 80.0
-        mock_get_settings.return_value = mock_settings
-
         step = PredictStep()
         context = PipelineContext(
             uuid="test-uuid",
@@ -638,12 +633,56 @@ class TestPredictStep_Errors:
                     {"name": "func1", "tokens": "int x"},
                 ],
                 "tokens": ["int x"],
+                # Per-prediction cutoff: 70% max probability < 80% cutoff
+                "confidence_cutoff": 80.0,
             },
         )
         result = await step.execute(context)
         assert result.error is None
         predictions = result.get("predictions")
         assert predictions == ["Unknown"]
+
+    @patch("app.processing.steps.ModelRepository")
+    async def test_execute_default_cutoff_fallback(self, mock_persistence: Any) -> None:
+        """Test that the DEFAULT_CONFIDENCE_CUTOFF applies when no context cutoff is set."""
+        from unittest.mock import AsyncMock
+
+        import numpy as np
+        from app.processing.steps import DEFAULT_CONFIDENCE_CUTOFF
+
+        assert DEFAULT_CONFIDENCE_CUTOFF == 50.0
+
+        # predict_proba values are *100 in the step and the row max is compared:
+        # max 45% < 50% default -> Unknown; max 55% >= 50% default -> label kept.
+        # Together with the constant assertion above, this brackets the fallback
+        # threshold at exactly 50.0.
+        mock_model = MagicMock()
+        mock_model.predict.return_value = np.array([0, 1])
+        mock_model.predict_proba.return_value = np.array([[0.45, 0.30], [0.55, 0.30]])
+
+        mock_encoder = MagicMock()
+        mock_encoder.inverse_transform.return_value = np.array(["category1", "category1"])
+
+        mock_persistence.load_model = AsyncMock(return_value=(mock_model, mock_encoder))
+
+        step = PredictStep()
+        context = PipelineContext(
+            uuid="test-uuid",
+            binary_path="/test/binary",
+            metadata={"model_name": "test_model"},
+            data={
+                "filtered_functions": [
+                    {"name": "func1", "tokens": "int x"},
+                    {"name": "func2", "tokens": "int y"},
+                ],
+                "tokens": ["int x", "int y"],
+                # No "confidence_cutoff" key: must fall back to the default (50.0)
+            },
+        )
+        result = await step.execute(context)
+        assert result.error is None
+        predictions = result.get("predictions")
+        assert predictions == ["Unknown", "category1"]
 
 
 class TestSaveRawFunctionsStep:

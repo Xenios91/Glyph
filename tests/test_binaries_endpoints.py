@@ -42,9 +42,7 @@ class TestUploadBulk:
 
     @staticmethod
     def _multipart_files(count: int) -> list[tuple[str, tuple[str, bytes, str]]]:
-        return [
-            ("files", (f"file{i}.elf", b"\x7fELF", "application/octet-stream")) for i in range(count)
-        ]
+        return [("files", (f"file{i}.elf", b"\x7fELF", "application/octet-stream")) for i in range(count)]
 
     def test_upload_bulk_over_limit_rejected(self, owner: Any) -> None:
         """More than 20 files should be rejected with 400 TOO_MANY_FILES."""
@@ -173,9 +171,7 @@ class TestListBins:
         assert response.status_code == 200
         assert response.json()["data"]["files"] == ["a.elf", "b.elf"]
         # The service is scoped to the current user.
-        binaries._upload_service.list_binaries.assert_awaited_once_with(
-            user_id=owner.id, offset=0, limit=1000
-        )
+        binaries._upload_service.list_binaries.assert_awaited_once_with(user_id=owner.id, offset=0, limit=1000)
 
     def test_list_bins_empty(self, owner: Any) -> None:
         """No binaries yields an empty file list."""

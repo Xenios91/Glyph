@@ -216,7 +216,7 @@ After the training task completes, the `malware_detector` model can classify fun
 3. Select the uploaded binary and the **Model Name** of a previously trained model, enter a **Task Name** for the prediction task, then submit — this queues an `ml_prediction` task
 4. After processing, view the prediction results on the **Predictions** page
 
-Each function in the analyzed binary will be classified with a probability score. Functions exceeding the configured `prediction_probability_threshold` (default: 50%) will be highlighted.
+Each function in the analyzed binary will be classified with a probability score. Functions whose maximum class probability falls below the selected confidence cutoff (default: 50%, adjustable per prediction on the Create Prediction page) are labeled `Unknown`.
 
 ### Browsing Functions
 
@@ -232,11 +232,13 @@ Each function in the analyzed binary will be classified with a probability score
 
 ### Configuration
 
-1. Navigate to the **Config** page
-2. Adjust the following settings:
+1. Navigate to the **Config** page to view the current global settings:
    - **Max File Size (MB)** — Maximum allowed upload size (1–2048 MB)
    - **CPU Cores** — Number of CPU cores for processing (1 up to the machine's core count)
-3. Click **Save** to persist changes
+
+   These global settings are **read-only in the UI** (the inputs are disabled) and cannot be changed from the page or the API — the `POST /api/v1/config/save` endpoint rejects them with `403` `GLOBAL_CONFIG_READONLY`. To change them, edit [`config.yml`](../config.yml) directly (`max_file_size_mb`, `cpu_cores`) and restart the application. See the [Configuration File](#configuration-file) section for the full settings reference.
+
+2. Per-user **LLM settings** (endpoint, model, API key, etc.) are editable from the UI: open **Profile → LLM** and save your overrides there.
 
 ---
 
@@ -245,6 +247,8 @@ Each function in the analyzed binary will be classified with a probability score
 All API endpoints are prefixed with `/api/v1/` and require authentication unless stated otherwise.
 
 The interactive API documentation (Swagger UI) is available at `http://localhost:8000/docs`.
+
+> **Note:** The OpenAPI/Swagger endpoints (`/docs`, `/redoc`, `/openapi.json`) are disabled when `GLYPH_ENV=production`.
 
 ### Authentication Endpoints
 
@@ -315,10 +319,11 @@ Queues an analysis task on a previously uploaded binary. The task runs in the ba
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `binary_id` | int | Yes | Database id of the uploaded binary |
-| `task_type` | string | Yes | One of: `ml_training`, `ml_prediction`, `code_reuse`, `dangerous_functions`, `similarity_computation` |
+| `task_type` | string | Yes | One of: `ml_training`, `ml_prediction`, `code_reuse`, `dangerous_functions` (similarity computation uses the dedicated `POST /api/v1/tasks/similarity-computation` endpoint) |
 | `task_name` | string | Yes | Human-readable name for the task (1–128 chars) |
 | `model_name` | string | For ML tasks | Name of the model (required for `ml_training` and `ml_prediction`) |
 | `ml_class_type` | string | For training | Classification label (required for `ml_training`) |
+| `confidence_cutoff` | float | No | Optional 0–100 probability cutoff (default `50`); applies only to `ml_prediction` tasks |
 
 **Example (ML training):**
 
@@ -688,11 +693,10 @@ Glyph is configured via [`config.yml`](../config.yml). The following settings ar
 |---------|------|---------|-------------|
 | `cpu_cores` | int | `2` | Number of CPU cores for processing (1–32; the `/save` endpoint additionally caps at the machine's core count) |
 | `max_file_size_mb` | int | `512` | Maximum upload file size in MB (1–2048) |
-| `prediction_probability_threshold` | float | `50.0` | Minimum confidence threshold for predictions (0–100) |
 | `jwt_secret_key` | string | `change-me-in-production` | Secret key for JWT token signing |
 | `jwt_algorithm` | string | `HS256` | JWT signing algorithm |
 | `access_token_expire_minutes` | int | `15` | Access token lifetime in minutes |
-| `refresh_token_expire_days` | int | `7` | Refresh token lifetime in days |
+| `refresh_token_expire_days` | int | `2` | Refresh token lifetime in days |
 | `upload_folder` | path | `./binaries` | Directory where uploaded binaries are stored |
 | `use_https` | bool | `false` | Enable HTTPS/TLS mode |
 | `trusted_proxies` | list | `[]` | Trusted proxy IPs/CIDRs for `X-Forwarded-For` |
@@ -711,7 +715,7 @@ llm:
   api_path: /v1/chat/completions
   model: your-model
   api_key: ""
-  timeout_seconds: 900.0        # 60–600+ per-request timeout
+  timeout_seconds: 600.0        # 60–600+ per-request timeout
   temperature: 0.1              # 0.0–2.0
   max_tokens: null              # optional cap on generated tokens
   max_concurrent: 5             # 1–20 parallel analysis requests
@@ -725,7 +729,7 @@ llm:
 | `api_path` | `/v1/chat/completions` | Path of the chat completions endpoint |
 | `model` | `llama3` | Model name sent in each request |
 | `api_key` | *(empty)* | Sent as `Authorization: Bearer <key>` |
-| `timeout_seconds` | `900.0` | Per-request timeout (seconds) |
+| `timeout_seconds` | `600.0` | Per-request timeout (seconds) |
 | `temperature` | `0.1` | Sampling temperature, 0.0–2.0 |
 | `max_tokens` | *(none)* | Maximum tokens to generate per completion |
 | `max_concurrent` | `5` | Maximum parallel analysis requests, 1–20 |
@@ -774,6 +778,7 @@ Configuration is loaded from `config.yml` first. Environment variables with the 
 | `GLYPH_TRUSTED_PROXIES` | `trusted_proxies` | Trusted proxy IPs/CIDRs (comma-separated) |
 | `GLYPH_LLM_ENABLED` | `llm.enabled` | Enable LLM analysis (nested, `_`-delimited) |
 | `GLYPH_LLM_BASE_URL` | `llm.base_url` | LLM endpoint base URL |
+| `GLYPH_LLM_PORT` | `llm.port` | LLM endpoint port (optional) |
 | `GLYPH_LLM_API_PATH` | `llm.api_path` | LLM chat completions path |
 | `GLYPH_LLM_MODEL` | `llm.model` | LLM model name |
 | `GLYPH_LLM_API_KEY` | `llm.api_key` | LLM API key |
@@ -791,8 +796,9 @@ A few more values are read directly from the environment, independent of `config
 | `GLYPH_RATE_LIMIT_REGISTER_MAX` / `GLYPH_RATE_LIMIT_REGISTER_WINDOW` | Override the registration rate limit |
 | `GLYPH_RATE_LIMIT_PASSWORD_CHANGE_MAX` / `GLYPH_RATE_LIMIT_PASSWORD_CHANGE_WINDOW` | Override the password-change rate limit |
 | `GLYPH_RATE_LIMIT_REFRESH_MAX` / `GLYPH_RATE_LIMIT_REFRESH_WINDOW` | Override the token-refresh rate limit |
+| `GLYPH_RATE_LIMIT_LLM_ANALYSIS_MAX` / `GLYPH_RATE_LIMIT_LLM_ANALYSIS_WINDOW` | Override the LLM-analysis rate limit |
 
-> **Production:** `GLYPH_USE_HTTPS=true` is **required** in production — including when running behind a TLS-terminating reverse proxy. When it is `false`, JWT cookies are sent without the `Secure` flag and the HSTS header is omitted, and the application only logs a critical warning (it does **not** refuse to start).
+> **Production:** `GLYPH_USE_HTTPS=true` is **strongly recommended** in production — including when running behind a TLS-terminating reverse proxy. When it is `false`, JWT cookies are sent without the `Secure` flag and the HSTS header is omitted, and the application only logs a critical warning (it does **not** refuse to start).
 
 **Example (setting values that are not defined in `config.yml`):**
 
@@ -896,7 +902,7 @@ Glyph applies rate limiting to authentication endpoints and LLM analysis to prev
 
 If you receive a `429 Too Many Requests` response, wait before retrying.
 
-> **Note:** The rate limiter is in-memory and **per worker process**. When running with multiple uvicorn workers (e.g. `--workers 4`, as in the Docker image), the effective limit per client is approximately the configured limit × number of workers.
+> **Note:** The rate limiter and login lockout tracker are in-memory and **per worker process**. The Docker image intentionally runs a single uvicorn worker so the limits above are enforced globally. If you run multiple workers yourself, the effective limit per client becomes approximately the configured limit × number of workers, and lockout state resets on worker restarts — put external rate limiting (e.g. at a reverse proxy) in front of the app in that case.
 
 ### Security Headers
 
@@ -922,7 +928,7 @@ form-action 'self'
 Glyph includes a comprehensive test suite. Run tests with:
 
 ```bash
-# Run all tests
+# Run all unit tests
 pytest
 
 # Run specific test file
@@ -932,11 +938,11 @@ pytest tests/test_pipeline.py
 pytest -v
 
 # Run end-to-end tests (requires Playwright browsers)
-pytest tests/e2e/
+pytest tests/e2e/ --no-cov
 ```
 
 Install Playwright browsers for e2e tests:
 
 ```bash
-playwright install
+playwright install chromium --with-deps
 ```

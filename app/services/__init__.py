@@ -15,4 +15,6 @@ Components:
     behavioral_signatures_catalog: Data-driven catalog of malware behavior signatures.
     taint_analysis_service: Call-graph-based taint reachability for dangerous function sinks.
     llm_analysis_service: LLM-assisted analysis of dangerous function findings.
+    decompiled_code: Shared helpers for working with decompiled function tokens (normalization, statement splitting, truncation, deduplication).
+    scan_catalog_base: Shared primitives for the dangerous-function and behavioral scan catalogs.
 """

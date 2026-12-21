@@ -247,9 +247,10 @@ async def list_binaries(
 async def list_bins(
     current_user: Annotated[User, Depends(get_current_active_user)],
 ) -> SuccessResponse[dict[str, Any]]:
-    """Legacy endpoint — lists uploaded binary files from disk.
+    """Legacy endpoint — lists uploaded binary files known to the database.
 
-    Only returns binaries belonging to the current user.
+    Returns file names for the current user's binaries whose files
+    still exist on disk.
     Deprecated: use GET /list for database-backed binary listing.
     """
     import os

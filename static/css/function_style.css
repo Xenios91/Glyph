@@ -1,0 +1,118 @@
+/* =============================================================
+   GLYPH — FUNCTION DETAIL PAGE (function_style.css)
+   Page-specific styles for /getFunction (templates/get_function.html).
+   Decoupled from models_style.css (the models list page) so this
+   detail page only loads the rules it actually uses.
+   Uses global theme variables from style.css.
+   ============================================================= */
+
+/* ── Page layout ─────────────────────────────────────────────── */
+.content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    height: calc(100vh - 56px - 48px);
+    max-height: calc(100vh - 56px - 48px);
+    padding: 2.5rem 1.5rem;
+    position: relative;
+    z-index: 10;
+    gap: 1.75rem;
+    overflow: hidden;
+}
+
+/* ── Meta chips ─────────────────────────────────────────────── */
+.center-contents {
+    text-align: center;
+    margin-bottom: 1.5rem;
+}
+
+/* ── Actions spacer ─────────────────────────────────────────── */
+.models-actions-spacer {
+    margin-top: 1.5rem;
+}
+
+/* ── Go Back button styling ─────────────────────────────────── */
+.content .cyber-btn.is-primary:not(.view-prediction-btn) {
+    margin-top: 1.5rem;
+}
+
+/* ── Token Display Container ─────────────────────────────────── */
+.token-scroll {
+    width: 900px;
+    max-width: 900px;
+}
+
+/* Adjust width for smaller screens */
+@media (max-width: 1024px) {
+    .token-scroll {
+        width: 800px;
+        max-width: 800px;
+    }
+}
+
+@media (max-width: 768px) {
+    .token-scroll {
+        width: 600px;
+        max-width: 600px;
+    }
+}
+
+@media (max-width: 480px) {
+    .token-scroll {
+        width: 95%;
+        max-width: 95%;
+    }
+}
+
+/* ── Token Display Title ────────────────────────────────────── */
+.token-scroll .title {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 0.85rem;
+    color: var(--cyan-bright);
+    letter-spacing: 0.12em;
+    text-shadow: 0 0 10px rgba(168, 236, 236, 0.30);
+    margin-bottom: 0.5rem;
+    text-align: center;
+    margin-top: 0;
+}
+
+/* ── Token Display Pre ──────────────────────────────────────── */
+.token-scroll pre {
+    font-family: 'Source Code Pro', monospace;
+    font-size: 0.95rem;
+    line-height: 1.8;
+    color: var(--text-primary);
+    margin: 0;
+}
+
+/* ── Token Display Block (shared component) ──────────────────── */
+.token-display-block {
+    margin-top: 2%;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.token-display-block .title {
+    margin-bottom: 1rem;
+}
+
+/* ── Function Page Header Elements ──────────────────────────── */
+.content.blue-bg .center-contents {
+    margin: 0.25rem 0;
+    padding: 0.25rem 0;
+}
+
+.content.blue-bg .center-contents span {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 0.7rem;
+    color: var(--cyan-bright);
+    letter-spacing: 0.08em;
+}
+
+/* ── Function page layout ───────────────────────────────────── */
+.function-page-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}

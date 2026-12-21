@@ -132,7 +132,7 @@
         if (emptyEl) emptyEl.classList.add('is-hidden');
 
         try {
-            var response = await authenticatedFetch(
+            var response = await window.Glyph.common.authenticatedFetch(
                 '/api/v1/call-graph/' + binaryId + '/graph',
                 { headers: { 'Accept': 'application/json' } }
             );
@@ -779,8 +779,8 @@
         }
 
         var html =
-            '<div class="tooltip-name">' + escapeHtml(node.name) + '</div>' +
-            '<div class="tooltip-detail">Address: ' + escapeHtml(node.entrypoint || 'N/A') + '</div>' +
+            '<div class="tooltip-name">' + window.Glyph.common.escapeHtml(node.name) + '</div>' +
+            '<div class="tooltip-detail">Address: ' + window.Glyph.common.escapeHtml(node.entrypoint || 'N/A') + '</div>' +
             '<div class="tooltip-detail">Callers: ' + node.callers.length + '</div>' +
             '<div class="tooltip-detail">Callees: ' + node.callees.length + '</div>';
 
@@ -940,13 +940,6 @@
         if (nodes.length > 0) {
             render();
         }
-    }
-
-    function escapeHtml(str) {
-        if (!str) return '';
-        var div = document.createElement('div');
-        div.appendChild(document.createTextNode(str));
-        return div.innerHTML;
     }
 
     function escapeXml(str) {

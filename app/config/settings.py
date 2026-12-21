@@ -66,13 +66,6 @@ class LLMConfig(BaseModel):
 class GlyphSettings(BaseSettings):
     """Pydantic-based configuration for Glyph application."""
 
-    prediction_probability_threshold: float = Field(
-        default=50.0,
-        ge=0,
-        le=100,
-        description="Minimum probability threshold for predictions (0-100)",
-    )
-
     max_file_size_mb: int = Field(default=512, ge=1, le=2048, description="Maximum file size for uploads in MB")
 
     cpu_cores: int = Field(default=2, ge=1, le=32, description="Number of CPU cores for processing")
@@ -89,12 +82,12 @@ class GlyphSettings(BaseSettings):
         description=(
             "Fernet key for encrypting per-user LLM API keys at rest. Must be a "
             "32-byte URL-safe base64 string (generate with: "
-            "python -c \"from cryptography.fernet import Fernet; "
-            "print(Fernet.generate_key().decode())\"). Must be changed in production."
+            'python -c "from cryptography.fernet import Fernet; '
+            'print(Fernet.generate_key().decode())"). Must be changed in production.'
         ),
     )
     access_token_expire_minutes: int = Field(default=15)
-    refresh_token_expire_days: int = Field(default=7)
+    refresh_token_expire_days: int = Field(default=2)
 
     use_https: bool = Field(default=False, description="Whether the application is deployed behind HTTPS/TLS")
     trusted_proxies: list[str] = Field(
@@ -182,6 +175,13 @@ def _validate_production_settings(settings: GlyphSettings) -> None:
         )
 
     if not settings.use_https:
+        # Intentional: unlike the other production guards above, this one does
+        # NOT refuse to start. It is documented as a deliberate, acknowledged
+        # risk (see SECURITY.md, "Production startup guards"): some production
+        # deployments (e.g. behind a non-TLS internal proxy) cannot set
+        # use_https=true, so a hard fail-fast would block legitimate setups.
+        # The CRITICAL log line is the operational signal that the deployment
+        # is serving cookies without the Secure flag.
         if is_production:
             logger.critical(
                 "use_https is False in production! "
@@ -202,8 +202,8 @@ def _validate_production_settings(settings: GlyphSettings) -> None:
             raise RuntimeError(
                 "Secret cipher key must be changed from its default value in production. "
                 "Set GLYPH_SECRET_CIPHER_KEY to a Fernet key (see "
-                "python -c \"from cryptography.fernet import Fernet; "
-                "print(Fernet.generate_key().decode())\").",
+                'python -c "from cryptography.fernet import Fernet; '
+                'print(Fernet.generate_key().decode())").',
             )
         else:
             logger.warning(
@@ -211,6 +211,22 @@ def _validate_production_settings(settings: GlyphSettings) -> None:
                 "Set GLYPH_SECRET_CIPHER_KEY environment variable or "
                 "secret_cipher_key in config.yml for production use. "
                 "Stored LLM API keys will be re-encrypted if the key changes.",
+            )
+
+    if not settings.auth_enabled:
+        if is_production:
+            logger.critical(
+                "auth_enabled is False in production! "
+                "Every request would be treated as the anonymous user, "
+                "disabling authentication and authorization. Refusing to start.",
+            )
+            raise RuntimeError(
+                "auth_enabled must be True in production. Set GLYPH_AUTH_ENABLED=true or auth_enabled in config.yml.",
+            )
+        else:
+            logger.warning(
+                "auth_enabled is False — all requests are treated as the anonymous user. "
+                "Enable auth_enabled in production.",
             )
 
 

@@ -5,11 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+### Changed
+- Docs: corrected drift in the documentation — removed `similarity_computation` from the `POST /execute` task types (use the dedicated `/similarity-computation` endpoint; `400 UNSUPPORTED_TASK_TYPE`), documented the optional `confidence_cutoff` field on `POST /execute`, added the missing `RefreshToken`/`BehavioralScanReport` models, `refresh_tokens` table, and missing service/repository/utility/auth modules to the architecture docs, fixed stale line-number links, added the taint-analysis endpoints to the summary tables, and noted that the OpenAPI/Swagger endpoints are disabled in production
+
+## [0.5.0] - 2026-12-17
+
+### Added
+- Binary similarity: a similarity service (`app/services/binary_similarity_service.py`) and dashboard for comparing function similarity between a source binary and a target binary (API reference in `docs/BINARY_SIMILARITY.md`)
+- Call graph visualization: a call graph service (`app/services/call_graph_service.py`) with an interactive canvas UI for exploring how functions relate within a binary
+- Binary library: persistent, per-user storage and management of uploaded binaries (`templates/binary_library.html`, `app/services/binary_upload_service.py`)
+- Shared scan framework: a common scan endpoint base (`app/api/v1/endpoints/scan_endpoint_base.py`) and scan catalog base (`app/services/scan_catalog_base.py`) that dangerous-function and behavioral scans now build on, with scan reports persisted via a dedicated scan report repository
+- Login lockout protection for web login (shared `verify_login` helper in `app/auth/credential_verification.py`)
+- Refresh-token revocation via `jti` with a `RefreshTokenRepository`; refresh-token TTL shortened to 2 days
+- One-time, idempotent migration `python -m scripts.migrate_llm_keys` to re-encrypt legacy plaintext LLM API keys
+
+### Changed
+- Taint analysis extended with enumerated taint paths and binary-target support (`app/services/taint_analysis_service.py`)
+- Behavioral scanner and signature catalog extended with new detection signatures
+- Dangerous function scanning and reporting reworked on the shared scan framework
+- Production startup now fails fast when `auth_enabled=false`
+- `use_https=false` in production is now documented as a deliberate, non-fatal guard: it emits a CRITICAL startup log (no fail-fast) so deployments that cannot set HTTPS are not blocked — see SECURITY.md "Production Startup Guards"
+- Documented the Docker Compose production startup pitfall: `config.yml` takes precedence over environment variables, so a committed default `jwt_secret_key` masks `GLYPH_JWT_SECRET_KEY` and the production guard crash-loops the container until a strong secret is set in `config.yml` (warning added to `docker-compose.yml` and README)
+- Retained `style-src-attr 'unsafe-inline'` in the app CSP as a documented, accepted risk (inline *styles* cannot execute code; the remaining inline-attribute styles are tracked for migration to CSS classes / DOM `style` writes) — see SECURITY.md "Accepted Risks"
+- `POST /config/save` no longer rewrites `config.yml` or reloads process-wide settings on per-user LLM saves (the rewrite was a no-op — global values are read-only via the API — and needlessly stripped comments / re-ordered the operator's config file and re-validated production settings on every save)
+- **Upgrading:** the legacy-plaintext fallback for stored LLM API keys was retired — keys stored before encryption was introduced (no `enc1:` prefix) are now treated as unset until re-encrypted. Run `python -m scripts.migrate_llm_keys` (idempotent) after upgrading, or have affected users re-save their LLM API key
+
+### Fixed
+- `format_code` string-corruption bugs: comment stripping and brace/token matching are now string-aware and escape-tracking (`app/utils/common.py`)
+- Partial-file leak in `store_file` on failed uploads is now cleaned up (`app/services/binary_upload_service.py`)
+- The `Immutable` cache header is now a proper `Cache-Control` directive (`app/core/middleware.py`)
+- `/ready` no longer leaks internal error details
+- Static type checking (mypy) now passes cleanly: duplicate annotation removed, injected repository parameters annotated with their concrete types, and the `_FunctionLike` protocol widened to accept SQLAlchemy `Mapped[str]` columns
+- E2E test suite repaired: fixture scope mismatch in the behavioral-scan flow, invalid ELF fixture bytes in upload tests, and user-owned seeding for detail-page tests (the suite is now fully green)
+
+### Security
+- Web-login lockout bypass closed via the shared `verify_login` helper
+- Refresh tokens are revocable (jti-based) and expire after 2 days
+- Production refuses to start with `auth_enabled=false`
+- `.bin` MIME override removed; owner-scoped task status on `/getModels`; identifier validation in migration SQL
+- Legacy-plaintext fallback for stored LLM API keys retired: values without the `enc1:` prefix are no longer returned as-is; they are treated as unset (with a warning log pointing at `scripts/migrate_llm_keys`), so plaintext keys no longer remain readable in the database after a read
+
+## [0.4.1] - 2026-11-30
+
+### Fixed
+- Ghidra decompiler processing fixes (`app/processing/ghidra_processor.py`)
+
+### Added
+- Binary-target test suites for the dangerous function scanner and taint analysis
+
 ## [0.4.0] - 2026-11-25
 
 ### Added
 - Behavioral scanning: a new scanner (`app/services/behavioral_scanner.py`) with a curated signature catalog (`app/services/behavioral_signatures_catalog.py`) that detects malware-associated behaviors (anti-debugging, anti-sandbox/anti-VM, process injection, credential harvesting, network C2, persistence, obfuscation/anti-analysis) using `api_call`, `string_pattern`, and `code_heuristic` detection methods, with per-finding evidence extraction from decompiled code
-- Behavioral scan API endpoints (`/api/v1/behavioral_scans`) and a web UI page, with scan reports persisted in a new `behavioral_scan_reports` table
+- Behavioral scan API endpoints (`/api/v1/behavioral-scans`) and a web UI page, with scan reports persisted in a new `behavioral_scan_reports` table
 - Taint analysis for dangerous function findings: a call-graph-based reachability service (`app/services/taint_analysis_service.py`) that identifies which functions (especially entry points) can reach a dangerous call site, with enumerated taint paths
 - SSRF guard (`app/utils/ssrf_guard.py`) for user-configured LLM `base_url` values: outbound server-side requests are resolved and validated against loopback, RFC1918, link-local (cloud metadata), reserved, and multicast ranges, with DNS-rebinding mitigation via address pinning
 - Secret-at-rest encryption (`app/utils/secret_cipher.py`): per-user LLM API keys are now stored Fernet-encrypted using a new `secret_cipher_key` setting (`GLYPH_SECRET_CIPHER_KEY`), with legacy plaintext values re-encrypted on next upsert
@@ -133,6 +181,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - E2E testing with Playwright
 - Comprehensive unit test suite
 
+[0.5.0]: https://github.com/Xenios91/Glyph/releases/tag/v0.5.0
+[0.4.1]: https://github.com/Xenios91/Glyph/releases/tag/v0.4.1
 [0.4.0]: https://github.com/Xenios91/Glyph/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Xenios91/Glyph/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Xenios91/Glyph/releases/tag/v0.2.0

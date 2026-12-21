@@ -70,6 +70,8 @@ class Model(Base, TimestampMixin):
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     model_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     label_encoder_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
 class Prediction(Base, TimestampMixin):
     """Model representing a prediction task in the database.
 
@@ -81,6 +83,9 @@ class Prediction(Base, TimestampMixin):
         functions_data: Serialized list of function predictions (joblib format)
         function_count: Number of function predictions stored (denormalized for
             lightweight list queries that must not deserialize the BLOB).
+        avg_confidence: Average per-function model confidence (0-100 percentage)
+            for the task (denormalized for lightweight list queries). NULL for
+            legacy rows saved before confidence was captured.
         created_at: Timestamp when the prediction was created
         modified_at: Timestamp when the prediction was last modified
 
@@ -94,14 +99,13 @@ class Prediction(Base, TimestampMixin):
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     functions_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     function_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    avg_confidence: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # Per-user uniqueness: two users may share a (task_name, model_name) pair,
     # but a single user cannot have two rows for the same pair. The nullable
     # user_id means unowned/legacy rows are not part of the unique index (SQLite
     # treats NULLs as distinct), which is acceptable because the API always saves
     # with a real owner id.
-    __table_args__ = (
-        UniqueConstraint("task_name", "model_name", "user_id", name="uq_predictions_task_model_user"),
-    )
+    __table_args__ = (UniqueConstraint("task_name", "model_name", "user_id", name="uq_predictions_task_model_user"),)
 
 
 class Function(Base, TimestampMixin):
@@ -264,6 +268,34 @@ class APIKey(Base, TimestampMixin):
     user: Mapped["User"] = relationship(back_populates="api_keys")
 
 
+class RefreshToken(Base, TimestampMixin):
+    """Model tracking the current valid refresh token per user.
+
+    Only one row exists per user at a time; rotating the refresh token
+    replaces the stored ``token_jti``, which invalidates the previous token.
+
+    Attributes:
+        id: Primary key
+        user_id: Foreign key to User (unique — one current token per user)
+        token_jti: JWT ``jti`` claim of the currently valid refresh token
+        created_at: Timestamp when the token was issued
+        modified_at: Timestamp when the token was last rotated
+
+    """
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    token_jti: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+
+
 class BehavioralScanReport(Base, TimestampMixin):
     """Stored behavioral scan report for a target.
 
@@ -295,6 +327,8 @@ class BehavioralScanReport(Base, TimestampMixin):
     medium_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     low_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     results_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+
+
 class LLMUserConfig(Base, TimestampMixin):
     """Per-user LLM endpoint configuration.
 
@@ -495,6 +529,8 @@ class ScanReport(Base, TimestampMixin):
         medium_count: Number of Medium severity matches.
         low_count: Number of Low severity matches.
         results_json: JSON-serialized list of individual scan results.
+        taint_json: JSON-serialized list of batch taint analysis results
+            (empty list when no taint analysis has been run for this scan).
         created_at: Creation timestamp.
         modified_at: Last modification timestamp.
 
@@ -512,3 +548,4 @@ class ScanReport(Base, TimestampMixin):
     medium_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     low_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     results_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    taint_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")

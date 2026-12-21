@@ -842,7 +842,7 @@ const StatusBar = {
      * @param {string} uuid - Task UUID.
      */
     async _pollTaskStatus(uuid) {
-        const token = getAccessToken();
+        const token = window.Glyph.common.getAccessToken();
         const headers = { 'Accept': 'application/json' };
         if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -885,4 +885,4 @@ const StatusBar = {
 window.StatusBar = StatusBar;
 
 // Initialize when DOM is ready using shared utility
-onDomReady(() => StatusBar.init());
+window.Glyph.common.onDomReady(() => StatusBar.init());

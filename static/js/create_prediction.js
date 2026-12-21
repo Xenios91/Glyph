@@ -17,7 +17,7 @@
         if (!select) return;
 
         try {
-            const response = await authenticatedFetch('/api/v1/binaries/list', {
+            const response = await window.Glyph.common.authenticatedFetch('/api/v1/binaries/list', {
                 method: 'GET',
                 headers: { 'Accept': 'application/json' }
             });
@@ -59,7 +59,7 @@
         if (!select) return;
 
         try {
-            const response = await authenticatedFetch('/getModels', {
+            const response = await window.Glyph.common.authenticatedFetch('/getModels', {
                 method: 'GET',
                 headers: { 'Accept': 'application/json' }
             });
@@ -101,6 +101,71 @@
     }
 
     /**
+     * Update the confidence cutoff display value and sync the numeric input
+     * from the slider position.
+     */
+    function updateCutoffSlider() {
+        const slider = document.getElementById('confidence-cutoff');
+        if (!slider) return;
+
+        const label = document.getElementById('confidence-cutoff-val');
+        if (label) {
+            label.textContent = slider.value + '%';
+        }
+
+        const input = document.getElementById('confidence-cutoff-input');
+        if (input) {
+            input.value = slider.value;
+        }
+    }
+
+    /**
+     * Sync the confidence cutoff slider and display from the numeric input,
+     * clamping the value to the slider's min/max (0-100).
+     * @param {string} value - Raw value from the numeric input
+     */
+    function syncCutoffFromInput(value) {
+        const slider = document.getElementById('confidence-cutoff');
+        if (!slider) return;
+
+        const min = parseInt(slider.min, 10) || 0;
+        const max = parseInt(slider.max, 10) || 100;
+        let parsed = parseInt(value, 10);
+        if (isNaN(parsed) || parsed < min) {
+            parsed = min;
+        } else if (parsed > max) {
+            parsed = max;
+        }
+
+        slider.value = parsed;
+
+        const label = document.getElementById('confidence-cutoff-val');
+        if (label) {
+            label.textContent = parsed + '%';
+        }
+
+        const input = document.getElementById('confidence-cutoff-input');
+        if (input) {
+            input.value = parsed;
+        }
+    }
+
+    /**
+     * Read the current confidence cutoff, clamped to 0-100.
+     * @returns {number|null} The clamped cutoff value, or null if absent/invalid
+     */
+    function getConfidenceCutoff() {
+        const slider = document.getElementById('confidence-cutoff');
+        if (!slider) return null;
+
+        const min = parseInt(slider.min, 10) || 0;
+        const max = parseInt(slider.max, 10) || 100;
+        const value = parseFloat(slider.value);
+        if (isNaN(value)) return null;
+        return Math.min(Math.max(value, min), max);
+    }
+
+    /**
      * Validate the create prediction form
      * @returns {boolean} True if valid, false otherwise
      */
@@ -129,6 +194,18 @@
         if (!taskName || !taskName.value.trim()) {
             if (errorEl) {
                 errorEl.textContent = 'Please enter a task name.';
+                errorEl.classList.remove('is-hidden');
+            }
+            return false;
+        }
+
+        const cutoffInput = document.getElementById('confidence-cutoff-input');
+        const cutoffSlider = document.getElementById('confidence-cutoff');
+        const cutoffRaw = cutoffInput ? cutoffInput.value : (cutoffSlider ? cutoffSlider.value : '');
+        const cutoffNum = parseFloat(cutoffRaw);
+        if (cutoffRaw === '' || isNaN(cutoffNum) || cutoffNum < 0 || cutoffNum > 100) {
+            if (errorEl) {
+                errorEl.textContent = 'Confidence cutoff must be a number between 0 and 100.';
                 errorEl.classList.remove('is-hidden');
             }
             return false;
@@ -232,7 +309,7 @@
         const checkStatus = async () => {
             if (!pollingActive) return;
             try {
-                const response = await authenticatedFetch(
+                const response = await window.Glyph.common.authenticatedFetch(
                     '/api/v1/tasks/' + encodeURIComponent(taskUuid) + '/status',
                     { method: 'GET', headers: { 'Accept': 'application/json' } }
                 );
@@ -324,12 +401,13 @@
         const binaryId = parseInt(document.getElementById('binary-select').value, 10);
         const modelName = document.getElementById('model-select').value.trim();
         const taskName = document.getElementById('task-name').value.trim();
+        const confidenceCutoff = getConfidenceCutoff();
 
         setButtonState(true);
         showStatus('Submitting prediction task...', null);
 
         try {
-            const response = await authenticatedFetch('/api/v1/tasks/execute', {
+            const response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/execute', {
                 method: 'POST',
                 headers: {
                     'Accept': 'application/json',
@@ -339,7 +417,8 @@
                     binary_id: binaryId,
                     task_type: 'ml_prediction',
                     task_name: taskName,
-                    model_name: modelName
+                    model_name: modelName,
+                    confidence_cutoff: confidenceCutoff
                 })
             });
 
@@ -411,11 +490,23 @@
         if (cancelBtn) {
             cancelBtn.addEventListener('click', cancelTask);
         }
+
+        const cutoffSlider = document.getElementById('confidence-cutoff');
+        if (cutoffSlider) {
+            cutoffSlider.addEventListener('input', updateCutoffSlider);
+        }
+
+        const cutoffInput = document.getElementById('confidence-cutoff-input');
+        if (cutoffInput) {
+            cutoffInput.addEventListener('input', function (e) {
+                syncCutoffFromInput(e.target.value);
+            });
+        }
     }
 
     // Use onDomReady from common.js if available, otherwise fallback
     if (typeof onDomReady === 'function') {
-        onDomReady(init);
+        window.Glyph.common.onDomReady(init);
     } else {
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', init);

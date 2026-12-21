@@ -27,10 +27,6 @@ class LLMNotConfiguredError(Exception):
     """Raised when the LLM endpoint is disabled or missing required values."""
 
 
-class LLMRequestError(Exception):
-    """Raised when a request to the LLM endpoint fails."""
-
-
 class LLMEndpointBlockedError(Exception):
     """Raised when the LLM endpoint is rejected by the SSRF guard (non-public host)."""
 
@@ -451,6 +447,29 @@ async def analyze_finding(llm: LLMConfig, finding: dict[str, Any]) -> FindingAna
     )
 
 
+async def _resolve_and_gate(llm: LLMConfig) -> asyncio.Semaphore:
+    """Fail-fast URL resolution and concurrency-gate setup.
+
+    Resolves and validates the LLM endpoint URL (SSRF guard) before any request
+    is scheduled, then returns a semaphore that bounds in-flight requests to
+    ``llm.max_concurrent``. Shared by :func:`analyze_findings` and
+    :func:`stream_findings` so the fail-fast validation and gating stay in one
+    place.
+
+    Args:
+        llm: The LLM configuration to send the requests with.
+
+    Returns:
+        A semaphore bounding in-flight requests to ``llm.max_concurrent``.
+
+    Raises:
+        LLMNotConfiguredError: If the endpoint URL cannot be built from config.
+
+    """
+    await _resolve_llm_url(build_endpoint_url(llm))
+    return asyncio.Semaphore(llm.max_concurrent)
+
+
 async def analyze_findings(
     llm: LLMConfig,
     findings: list[dict[str, Any]],
@@ -469,14 +488,10 @@ async def analyze_findings(
         LLMNotConfiguredError: If the endpoint URL cannot be built from config.
 
     """
-    # Fail fast before scheduling any requests: build the URL and validate the
-    # host is public (SSRF guard).
-    await _resolve_llm_url(build_endpoint_url(llm))
+    semaphore = await _resolve_and_gate(llm)
 
     if not findings:
         return []
-
-    semaphore = asyncio.Semaphore(llm.max_concurrent)
 
     async def _bounded(finding: dict[str, Any]) -> FindingAnalysis:
         async with semaphore:
@@ -492,7 +507,7 @@ async def stream_findings(
     """Analyze findings, yielding each result as soon as it completes.
 
     Unlike :func:`analyze_findings` (which waits for the whole batch and
-    returns results in input order), this coroutine yields ``(index,
+    returns results in input order), this async generator yields ``(index,
     analysis)`` pairs in *completion* order so callers can forward results
     incrementally. In-flight requests are still bounded by
     ``llm.max_concurrent``.
@@ -510,14 +525,10 @@ async def stream_findings(
         LLMNotConfiguredError: If the endpoint URL cannot be built from config.
 
     """
-    # Fail fast before scheduling any requests: build the URL and validate the
-    # host is public (SSRF guard).
-    await _resolve_llm_url(build_endpoint_url(llm))
+    semaphore = await _resolve_and_gate(llm)
 
     if not findings:
         return
-
-    semaphore = asyncio.Semaphore(llm.max_concurrent)
 
     async def _bounded(index: int, finding: dict[str, Any]) -> tuple[int, FindingAnalysis]:
         async with semaphore:

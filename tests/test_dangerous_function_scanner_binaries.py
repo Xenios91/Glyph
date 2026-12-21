@@ -154,8 +154,7 @@ class TestFixtureIntegrity:
         c_names = set(_C_FUNC_DEF_RE.findall(source))
         json_names = {func["functionName"] for func in load_functions(name)}
         assert c_names == json_names, (
-            f"{name}: C definitions {sorted(c_names)} != JSON "
-            f"functionNames {sorted(json_names)}"
+            f"{name}: C definitions {sorted(c_names)} != JSON functionNames {sorted(json_names)}"
         )
 
     @pytest.mark.parametrize("name", sorted(VULNERABLE))
@@ -179,9 +178,7 @@ class TestFixtureIntegrity:
             assert f"= {dangerous}" in fn3_text
             assert f"{dangerous}(" not in fn3_text
         else:
-            assert f"{dangerous}(" in fn3_text, (
-                f"{name}: {fn3} must call {dangerous}()"
-            )
+            assert f"{dangerous}(" in fn3_text, f"{name}: {fn3} must call {dangerous}()"
 
 
 # ---------------------------------------------------------------------------
@@ -225,9 +222,7 @@ class TestScannerLevel:
         results = scan_functions(load_functions("deep_execvp"))
         names = {r.function_name for r in results}
         assert "execvp" in names
-        assert "exec" not in names, (
-            "the \\bexec\\s*\\( pattern must not match execvp("
-        )
+        assert "exec" not in names, "the \\bexec\\s*\\( pattern must not match execvp("
 
     def test_funcptr_fallback_pointer_assignment(self) -> None:
         """strcpy referenced only via '= strcpy' (no call) must be detected."""
@@ -236,9 +231,7 @@ class TestScannerLevel:
         assert results[0].function_name == "strcpy"
         assert results[0].containing_function == "dispatch_call"
         # Document that the fixture contains no "strcpy(" call anywhere.
-        joined = " ".join(
-            " ".join(func["tokenList"]) for func in load_functions("funcptr_fallback")
-        )
+        joined = " ".join(" ".join(func["tokenList"]) for func in load_functions("funcptr_fallback"))
         assert "strcpy(" not in joined
 
     def test_string_fp_control_zero_findings(self) -> None:
@@ -256,14 +249,13 @@ class TestScannerLevel:
         main, fn1, fn2, fn3 = CALL_CHAINS[name]
         assert fn3 == containing
         results = scan_functions(load_functions(name))
-        assert any(
-            r.function_name == dangerous and r.containing_function == fn3
-            for r in results
-        ), f"{name}: sink {dangerous}() not attributed to {fn3}"
+        assert any(r.function_name == dangerous and r.containing_function == fn3 for r in results), (
+            f"{name}: sink {dangerous}() not attributed to {fn3}"
+        )
         # The sink must NOT be attributed to any outer frame.
-        assert all(
-            r.containing_function not in (main, fn1, fn2) for r in results
-        ), f"{name}: finding attributed to an outer frame"
+        assert all(r.containing_function not in (main, fn1, fn2) for r in results), (
+            f"{name}: finding attributed to an outer frame"
+        )
 
     def test_report_aggregation_all_vulnerable(self) -> None:
         """generate_report() over all 6 vulnerable binaries aggregates right."""
@@ -339,9 +331,7 @@ def compiled_binaries(
     return _compile_binaries(tmp_dir)
 
 
-def _require_binary(
-    compiled: dict[str, tuple[Path | None, str]], name: str
-) -> Path:
+def _require_binary(compiled: dict[str, tuple[Path | None, str]], name: str) -> Path:
     """Return the compiled path for a binary, skipping if it failed to build."""
     path, error = compiled[name]
     if path is None:
@@ -380,9 +370,8 @@ def _dynsym_imports(binary_path: Path) -> set[str]:
         off = e_shoff + i * e_shentsize
         if off + e_shentsize > len(data):
             break
-        (sh_name, _sh_type, _sh_flags, _sh_addr, sh_offset, sh_size,
-         sh_link, _sh_info, _sh_addralign, sh_entsize) = struct.unpack_from(
-            "<IIQQQQIIQQ", data, off
+        (sh_name, _sh_type, _sh_flags, _sh_addr, sh_offset, sh_size, sh_link, _sh_info, _sh_addralign, sh_entsize) = (
+            struct.unpack_from("<IIQQQQIIQQ", data, off)
         )
         shdrs.append(
             {
@@ -400,9 +389,7 @@ def _dynsym_imports(binary_path: Path) -> set[str]:
     def section_name(index: int) -> str:
         return _elf_cstr(data, shstr["offset"] + shdrs[index]["name"])
 
-    dynsym = next(
-        (s for i, s in enumerate(shdrs) if section_name(i) == ".dynsym"), None
-    )
+    dynsym = next((s for i, s in enumerate(shdrs) if section_name(i) == ".dynsym"), None)
     if dynsym is None or dynsym["link"] >= len(shdrs):
         return set()
     dynstr = shdrs[dynsym["link"]]
@@ -414,9 +401,7 @@ def _dynsym_imports(binary_path: Path) -> set[str]:
         off = dynsym["offset"] + i * entsize
         if off + entsize > len(data):
             break
-        (st_name, _st_info, _st_other, st_shndx) = struct.unpack_from(
-            "<IBBH", data, off
-        )
+        (st_name, _st_info, _st_other, st_shndx) = struct.unpack_from("<IBBH", data, off)
         if st_shndx == 0:  # SHN_UNDEF
             name = _elf_cstr(data, dynstr["offset"] + st_name)
             if name:
@@ -437,10 +422,7 @@ class TestSymbolTable:
         dangerous = VULNERABLE[name][0]
         binary = _require_binary(compiled_binaries, name)
         imports = _dynsym_imports(binary)
-        assert dangerous in imports, (
-            f"{name}: expected '{dangerous}' in dynamic imports, "
-            f"got {sorted(imports)}"
-        )
+        assert dangerous in imports, f"{name}: expected '{dangerous}' in dynamic imports, got {sorted(imports)}"
 
     def test_string_fp_control_names_not_imported(
         self,
@@ -450,9 +432,7 @@ class TestSymbolTable:
         binary = _require_binary(compiled_binaries, "string_fp_control")
         imports = _dynsym_imports(binary)
         leaked = FP_CONTROL_FORBIDDEN_IMPORTS & imports
-        assert not leaked, (
-            f"string literal names must not be dynamic imports: {sorted(leaked)}"
-        )
+        assert not leaked, f"string literal names must not be dynamic imports: {sorted(leaked)}"
         # Document that the names DO exist as raw bytes in the binary.
         assert b"strcpy" in binary.read_bytes()
 
@@ -464,6 +444,4 @@ class TestSymbolTable:
         binary = _require_binary(compiled_binaries, "clean_control")
         imports = _dynsym_imports(binary)
         overlap = set(FUNCTION_LOOKUP) & imports
-        assert not overlap, (
-            f"clean control must not import catalog functions: {sorted(overlap)}"
-        )
+        assert not overlap, f"clean control must not import catalog functions: {sorted(overlap)}"

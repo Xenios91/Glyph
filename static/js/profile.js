@@ -271,7 +271,7 @@ async function deleteApiKey(keyId) {
         if (nameEl) keyName = nameEl.textContent;
     }
 
-    const confirmed = await showConfirm({
+    const confirmed = await window.Glyph.common.showConfirm({
         title: 'Delete API Key',
         message: 'Are you sure you want to delete API key' +
             (keyName ? ' "' + keyName + '"' : '') + '?',
@@ -809,4 +809,4 @@ function initProfilePage() {
 }
 
 // Initialize when DOM is ready using shared utility
-onDomReady(initProfilePage);
+window.Glyph.common.onDomReady(initProfilePage);

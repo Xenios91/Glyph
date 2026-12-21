@@ -25,7 +25,7 @@ function goToFunctionURL(id) {
  */
 function getModelName() {
     const modelNameElement = document.getElementById('model-name');
-    return extractLabelValue(modelNameElement);
+    return window.Glyph.common.extractLabelValue(modelNameElement);
 }
 
 /**
@@ -39,9 +39,9 @@ async function deleteModel() {
         return;
     }
 
-    const modelToDelete = extractLabelValue(modelNameElement);
+    const modelToDelete = window.Glyph.common.extractLabelValue(modelNameElement);
 
-    const confirmed = await showConfirm({
+    const confirmed = await window.Glyph.common.showConfirm({
         title: 'Delete Model',
         message: 'Are you sure you want to delete model "' + modelToDelete + '"?',
         confirmLabel: 'Delete',
@@ -51,7 +51,7 @@ async function deleteModel() {
     if (!confirmed) return;
 
     try {
-        const response = await authenticatedFetch(`/api/v1/models/deleteModel?model_name=${encodeURIComponent(modelToDelete)}`, {
+        const response = await window.Glyph.common.authenticatedFetch(`/api/v1/models/deleteModel?model_name=${encodeURIComponent(modelToDelete)}`, {
             method: 'DELETE',
             headers: {
                 'Accept': 'application/json'
@@ -87,7 +87,7 @@ function initSymbolsPage() {
     }
 
     // Initialize table with event delegation
-    initTableDelegation(
+    window.Glyph.common.initTableDelegation(
         '.symbols-table',
         ['goToFunctionURL'],
         null,
@@ -97,7 +97,7 @@ function initSymbolsPage() {
     );
 
     // Use shared hover effects from common.js instead of duplicate inline-style version
-    initTableHoverEffects();
+    window.Glyph.common.initTableHoverEffects();
 
     // Initialize pagination
     const paginationEl = document.getElementById('symbols-pagination');
@@ -105,7 +105,7 @@ function initSymbolsPage() {
     if (paginationEl && table) {
         const rows = table.querySelectorAll('tbody tr');
         if (rows.length > 0) {
-            const pagination = new Pagination({
+            const pagination = new window.Glyph.common.Pagination({
                 tableSelector: '.symbols-table',
                 paginationSelector: '#symbols-pagination',
                 defaultPageSize: 10,
@@ -120,4 +120,4 @@ function initSymbolsPage() {
 }
 
 // Initialize when DOM is ready using shared utility
-onDomReady(initSymbolsPage);
+window.Glyph.common.onDomReady(initSymbolsPage);

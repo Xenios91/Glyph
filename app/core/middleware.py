@@ -35,7 +35,9 @@ class CSPMiddleware:
     # + Google Fonts) to block style-element injection, while inline style
     # *attributes* (style-src-attr) still allow 'unsafe-inline' for the
     # handful of JS-driven dynamic styles (progress bars, canvas tooltips).
-    # Full inline-style cleanup is tracked as follow-up work.
+    # The 'unsafe-inline' carve-out is a documented, accepted risk
+    # (SECURITY.md "Accepted Risks", v0.5.0 review item 17); full
+    # inline-style cleanup is tracked as follow-up work.
     CSP_HEADER = (
         "default-src 'self'; "
         "script-src 'self'; "
@@ -138,9 +140,8 @@ class RequestBodyTooLarge(HTTPException):
     unreachable dead code.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(self) -> None:
         super().__init__(status_code=413, detail="Request body too large")
-        self.message = message
 
 
 class RequestSizeMiddleware:
@@ -192,9 +193,7 @@ class RequestSizeMiddleware:
                 body_size = len(message["body"])
                 total_size += body_size
                 if total_size > self.max_size:
-                    raise RequestBodyTooLarge(
-                        f"Request body size ({total_size} bytes) exceeds maximum allowed size ({self.max_size} bytes)",
-                    )
+                    raise RequestBodyTooLarge()
             return message
 
         # ``RequestBodyTooLarge`` is an ``HTTPException`` (413), so it is
@@ -207,8 +206,9 @@ class RequestSizeMiddleware:
 class CachedStaticFiles(StaticFiles):
     """Static file server with long-term caching headers.
 
-    Extends FastAPI's StaticFiles to add Cache-Control and Immutable headers
-    for optimized browser caching of static assets.
+    Extends FastAPI's StaticFiles to add a Cache-Control header with the
+    RFC 8246 ``immutable`` directive for optimized browser caching of static
+    assets.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -235,6 +235,5 @@ class CachedStaticFiles(StaticFiles):
         """
         response = await super().get_response(path, scope)
         if isinstance(response, FileResponse):
-            response.headers["Cache-Control"] = f"public, max-age={self.cache_control_max_age}"
-            response.headers["Immutable"] = "true"
+            response.headers["Cache-Control"] = f"public, max-age={self.cache_control_max_age}, immutable"
         return response

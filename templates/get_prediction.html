@@ -8,12 +8,11 @@
         {'label': 'Task Name', 'value': task_name, 'id': 'task-name'},
         {'label': 'Model Name', 'value': model_name, 'id': 'model-name'}
     ] %}
-    <nav aria-label="Breadcrumb" class="breadcrumb">
-        <ol class="breadcrumb-list">
-            <li class="breadcrumb-item"><a href="/getPredictions">PREDICTIONS</a></li>
-            <li class="breadcrumb-item" aria-current="page"><span>{{ task_name }}</span></li>
-        </ol>
-    </nav>
+    {% set crumbs = [
+        {'label': 'PREDICTIONS', 'href': '/getPredictions'},
+        {'label': task_name}
+    ] %}
+    {% include 'components/breadcrumb.html' %}
 
     {% include 'components/page_header.html' %}
 
@@ -41,6 +40,12 @@
                         <td data-label="Predicted Function">{{ functionName | e }}</td>
                         <td data-label="EntryPoint">0x{{ functionInfo["lowAddress"] }}</td>
                         <td class="chevron-cell" data-label="VIEW" aria-hidden="true"><span class="row-chevron">&#8250;</span></td>
+                    </tr>
+                    {% else %}
+                    <tr class="empty-row">
+                        <td colspan="3" class="empty-state-message" data-label="No functions">
+                            No functions met the confidence cutoff for this prediction.
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>

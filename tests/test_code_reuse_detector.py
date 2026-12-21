@@ -108,13 +108,6 @@ class TestComputeSimilarity:
         result = compute_similarity(a, b)
         assert 0.0 < result < 1.0
 
-    def test_similarity_threshold_parameter(self) -> None:
-        """Test that threshold parameter is accepted (informational only)."""
-        tokens = ["int", "main"]
-        # Threshold does not affect the return value, just documented
-        result = compute_similarity(tokens, tokens, threshold=0.5)
-        assert result == 1.0
-
     def test_similarity_same_unique_tokens_different_order(self) -> None:
         """Test similarity when same tokens in different order."""
         a = ["int", "main", "{", "}"]

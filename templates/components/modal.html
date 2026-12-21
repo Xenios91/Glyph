@@ -1,0 +1,28 @@
+{# Modal Component — shared scan-finding modal shell.
+# Renders an accessible modal dialog (role=dialog, aria-modal=true) with a
+# header (title + close button). The caller supplies the modal-body (and an
+# optional modal-footer) content.
+#
+# Usage:
+#   {% from 'components/modal.html' import modal %}
+#   {% call modal('context-modal', 'Behavior Details', 'context-modal-title', 'modal-close-btn') %}
+#       <div class="modal-body"> ... </div>
+#   {% endcall %}
+#
+# Arguments:
+#   id        — the modal element id (e.g. "context-modal")
+#   title     — the header title text (e.g. "Behavior Details")
+#   title_id  — the id of the <h3> (used by aria-labelledby)
+#   close_id  — the id of the close <button>
+#}
+{%- macro modal(id, title, title_id, close_id) -%}
+<div id="{{ id }}" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="{{ title_id }}">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 id="{{ title_id }}">{{ title }}</h3>
+            <button type="button" class="modal-close" id="{{ close_id }}" aria-label="Close modal">&times;</button>
+        </div>
+{{ caller() | trim }}
+    </div>
+</div>
+{%- endmacro %}

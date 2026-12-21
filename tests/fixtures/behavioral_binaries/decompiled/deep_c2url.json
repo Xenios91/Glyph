@@ -1,0 +1,10 @@
+[
+  {"functionName": "main", "lowAddress": "0x401000",
+   "tokenList": ["int", "main()", "{", "net_stage();", "return", "0;", "}"]},
+  {"functionName": "net_stage", "lowAddress": "0x401030",
+   "tokenList": ["void", "net_stage()", "{", "c2_resolve();", "}"]},
+  {"functionName": "c2_resolve", "lowAddress": "0x401060",
+   "tokenList": ["void", "c2_resolve()", "{", "get_endpoint();", "}"]},
+  {"functionName": "get_endpoint", "lowAddress": "0x401090",
+   "tokenList": ["const", "char", "*", "get_endpoint()", "{", "const", "char", "*", "url", "=", "\"https://evil.example.com/beacon\";", "return", "url;", "}"]}
+]

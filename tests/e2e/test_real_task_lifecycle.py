@@ -6,10 +6,10 @@ This test drives a REAL end-to-end task with NO mocking of the task API
 results). It exercises the full production path:
 
     register/login -> upload a real ELF -> seed the extracted-function
-    table -> execute a ``dangerous_functions`` task -> let the real
-    background runner + real browser polling run to completion -> verify
-    the results page renders -> verify the task auto-removes from the
-    status bar.
+    table -> POST /api/v1/tasks/execute from the page context -> let the
+    real background runner + real status-bar polling run to completion ->
+    verify the results page renders -> verify the task auto-removes from
+    the status bar.
 
 Why the function table is seeded by hand
 -----------------------------------------
@@ -28,7 +28,6 @@ asserts exactly one detected finding.
 """
 
 import os
-import re
 import sqlite3
 import time
 from typing import Any
@@ -37,10 +36,21 @@ from playwright.sync_api import expect
 
 from tests.e2e.utils import BASE_URL, generate_unique_username, register_and_login
 
-# A minimal, valid-enough ELF header so the upload service's MIME sniffing
-# accepts the file. The decompile step will (and should) fail on this stub;
-# only the binary row + our seeded function matter for the task under test.
-_SAMPLE_ELF = b"\x7fELF" + b"\x00" * 64
+# A minimal, valid ELF64 header (64 bytes) so the upload service's MIME
+# sniffing accepts the file (a bare "\x7fELF" + zero bytes is detected as
+# text/plain and rejected). The decompile step will (and should) fail on
+# this stub; only the binary row + our seeded function matter for the task
+# under test.
+_SAMPLE_ELF = (
+    b"\x7fELF\x02\x01\x01\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x02\x00\x3e\x00\x01\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x40\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+)
 
 # Raw decompiled C code for the seeded function. ``raw_code.split()`` becomes
 # the function's ``tokenList``; the scanner joins tokens and matches
@@ -73,20 +83,13 @@ def _seed_binary_functions(data_dir: str, binary_name: str) -> int:
         assert binary_id is not None, f"binary {binary_name!r} not found in {db_path}"
 
         cur.execute(
-            "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) "
-            "VALUES (?, ?, ?, ?)",
+            "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) VALUES (?, ?, ?, ?)",
             (binary_id, "main", "0x401000", _SEEDED_RAW_CODE),
         )
         conn.commit()
         return binary_id
     finally:
         conn.close()
-
-
-def _task_uuid_from_url(url: str) -> str:
-    match = re.search(r"task_uuid=([^&]+)", url)
-    assert match is not None, f"no task_uuid in URL: {url}"
-    return match.group(1)
 
 
 def test_execute_real_task_completes_and_auto_removes(page: Any, server: Any, data_dir: Any) -> None:
@@ -109,36 +112,55 @@ def test_execute_real_task_completes_and_auto_removes(page: Any, server: Any, da
     expect(page.locator("#progress-text")).to_contain_text("Upload complete!", timeout=30000)
     toast = page.locator(".toast-success")
     expect(toast).to_be_visible(timeout=10000)
-    expect(toast).to_contain_text(f"Binary \"{binary_name}\" uploaded successfully")
+    expect(toast).to_contain_text(f'Binary "{binary_name}" uploaded successfully')
     row = page.locator("#binaries-tbody .binary-name").filter(has_text=binary_name)
     expect(row).to_be_visible(timeout=10000)
 
     # Seed the extracted-function table (decompile failed; row is present).
     binary_id = _seed_binary_functions(data_dir, binary_name)
 
-    # Act: open the run-task page and execute a real dangerous-functions scan.
-    page.goto(f"{BASE_URL}/run-task?binary_id={binary_id}&binary_name={binary_name}")
-    page.wait_for_load_state("networkidle")
-    page.select_option("#task-type", "dangerous_functions")
-    page.click("#execute-btn")
+    # Act: execute a real dangerous-functions scan through the task API. The
+    # dedicated /run-task page was removed; the supported flow is the
+    # /api/v1/tasks/execute API plus the global status bar, both exercised
+    # here un-mocked from the page context.
+    task_uuid = page.evaluate(
+        """async (binaryId) => {
+            const taskName = 'e2e_real_scan';
+            const response = await window.Glyph.common.authenticatedFetch('/api/v1/tasks/execute', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({
+                    binary_id: binaryId,
+                    task_type: 'dangerous_functions',
+                    task_name: taskName
+                })
+            });
+            const data = await response.json();
+            StatusBar.registerTask(data.data.task_uuid, taskName, {
+                resultLink: '/task-results?task_uuid=' + data.data.task_uuid,
+                resultLabel: 'View results'
+            });
+            return data.data.task_uuid;
+        }""",
+        binary_id,
+    )
 
     # Assert: the global status bar tracks the task as soon as /execute returns
     # a uuid. The entry lives inside the collapsed status-bar panel, so it is
     # attached to the DOM but not "visible" while the panel is closed — wait for
-    # attachment (which happens the moment registerTask runs, well before the
-    # page redirects to the results view).
-    page.wait_for_selector(".status-entry", state="attached", timeout=10000)
+    # attachment (which happens the moment registerTask runs).
+    page.wait_for_selector(f"#entry-{task_uuid}", state="attached", timeout=10000)
 
-    # Assert: real polling completes and the page redirects to the results view.
-    page.wait_for_url(re.compile(r"/task-results\?task_uuid="), timeout=60000)
-    task_uuid = _task_uuid_from_url(page.url)
+    # Assert: the real background runner completes and the status bar's own
+    # polling detects the terminal state, auto-removing the entry shortly
+    # after completion.
+    page.wait_for_selector(f"#entry-{task_uuid}", state="detached", timeout=90000)
 
     # Assert: the real scan results render (no mocking).
+    page.goto(f"{BASE_URL}/task-results?task_uuid={task_uuid}")
+    page.wait_for_load_state("networkidle")
     expect(page.locator("#results-loading")).to_be_hidden(timeout=30000)
     expect(page.locator("#results-summary")).to_be_visible(timeout=30000)
     expect(page.locator("#summary-grid .summary-card")).to_have_count(6, timeout=30000)
     expect(page.locator("#comparisons-container")).to_be_visible(timeout=30000)
     expect(page.locator("#comparisons-list .comparison-block")).to_have_count(1, timeout=30000)
-
-    # Assert: the completed task auto-removes from the status bar.
-    expect(page.locator(f"#entry-{task_uuid}")).to_have_count(0, timeout=30000)

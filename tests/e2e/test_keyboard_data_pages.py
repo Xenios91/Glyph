@@ -15,13 +15,23 @@ from playwright.sync_api import expect
 
 from tests.e2e.utils import BASE_URL, register_and_login
 
-# Minimal valid ELF header; the upload endpoint accepts it (background
-# decompilation may fail without Ghidra/JDK, but the upload itself is
-# independent of that outcome).
+# Minimal valid ELF64 header (64 bytes); the upload endpoint accepts it
+# (background decompilation may fail without Ghidra/JDK, but the upload
+# itself is independent of that outcome). A bare "\x7fELF" + zero bytes is
+# detected as text/plain and rejected by the MIME check.
 ELF_FILE = {
     "name": "sample.bin",
     "mimeType": "application/octet-stream",
-    "buffer": b"\x7fELF" + b"\x00" * 64,
+    "buffer": (
+        b"\x7fELF\x02\x01\x01\x00"
+        b"\x00\x00\x00\x00\x00\x00\x00\x00"
+        b"\x02\x00\x3e\x00\x01\x00\x00\x00"
+        b"\x00\x00\x00\x00\x00\x00\x00\x00"
+        b"\x00\x00\x00\x00\x00\x00\x00\x00"
+        b"\x00\x00\x00\x00\x00\x00\x00\x00"
+        b"\x00\x00\x00\x00\x40\x00"
+        b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    ),
 }
 
 
@@ -85,10 +95,9 @@ class TestLibraryRowsKeyboardReachable:
         # Assert: the task-selection modal opens from keyboard activation.
         overlay = page.locator("#task-modal-overlay")
         expect(overlay).to_have_class(re.compile(r"\bis-visible\b"))
-        # The modal renders its options from the canonical action list,
-        # minus the run_task action (the modal itself is the run-task flow).
+        # The modal renders its options from the canonical action list.
         expect(overlay.locator("a.task-option")).to_have_count(
-            page.evaluate("() => window.BinaryActions.actions.filter(a => a.id !== 'run_task').length")
+            page.evaluate("() => window.BinaryActions.actions.length")
         )
 
         # Act: close the modal with Escape (document-level keydown handler).

@@ -213,6 +213,24 @@ textarea.cyber-textarea:focus {
     font-family: var(--font-body);
     font-size: var(--text-xs);
     color: var(--text-dim);
+    line-height: var(--leading-normal);
+}
+
+/* ── Config setting label / description (shared by config + profile) ── */
+.config-setting-label {
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    color: var(--text-primary);
+    margin: 0;
+    letter-spacing: 0.05em;
+}
+
+.config-setting-description {
+    font-family: var(--font-body);
+    font-size: var(--text-xs);
+    color: var(--text-dim);
+    margin: 0;
+    line-height: var(--leading-normal);
 }
 
 /* ── Checkbox and radio ─────────────────────────────────────── */
@@ -223,6 +241,7 @@ textarea.cyber-textarea:focus {
     margin-right: var(--space-sm);
     accent-color: var(--cyan);
     cursor: pointer;
+    flex-shrink: 0;
 }
 
 .checkbox-label,
@@ -272,21 +291,26 @@ textarea.cyber-textarea:focus {
 /* ── Range input ────────────────────────────────────────────── */
 .cyber-range,
 input[type="range"].cyber-range {
+    -webkit-appearance: none;
+    appearance: none;
     width: 100%;
     height: 6px;
-    appearance: none;
     background: var(--bg-surface);
-    border: 1px solid var(--cyan-dim);
+    border: 2px solid var(--cyan-dim);
     border-radius: 0;
     outline: none;
+    cursor: crosshair;
+    transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .cyber-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
     appearance: none;
     width: 16px;
     height: 16px;
     background: var(--cyan);
     border: 2px solid var(--cyan-bright);
+    border-radius: 0;
     cursor: pointer;
 }
 
@@ -300,9 +324,87 @@ input[type="range"].cyber-range {
 }
 
 /* Range color variants */
-.cyber-range.is-cyan::-webkit-slider-thumb { background: var(--cyan); }
-.cyber-range.is-cyan::-moz-range-thumb { background: var(--cyan); }
-.cyber-range.is-yellow::-webkit-slider-thumb { background: var(--yellow); }
-.cyber-range.is-yellow::-moz-range-thumb { background: var(--yellow); }
+.cyber-range.is-cyan {
+    border-color: var(--cyan-dim);
+    accent-color: var(--cyan);
+}
+
+.cyber-range.is-cyan:hover {
+    border-color: var(--cyan);
+    box-shadow: 0 0 8px rgba(125, 216, 216, 0.2);
+}
+
+.cyber-range.is-yellow {
+    border-color: var(--yellow);
+    accent-color: var(--yellow);
+}
+
+.cyber-range.is-yellow:hover {
+    border-color: var(--yellow);
+    box-shadow: 0 0 8px rgba(212, 200, 122, 0.2);
+}
+
+/* Slider thumb - cyan */
+.cyber-range.is-cyan::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    background: var(--cyan);
+    border: 2px solid var(--bg-panel);
+    border-radius: 0;
+    cursor: crosshair;
+    box-shadow: 0 0 10px rgba(125, 216, 216, 0.5);
+    transition: background 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+
+.cyber-range.is-cyan::-webkit-slider-thumb:hover {
+    background: var(--cyan-bright);
+    box-shadow: 0 0 16px rgba(168, 236, 236, 0.7);
+    transform: scale(1.1);
+}
+
+/* Slider thumb - yellow */
+.cyber-range.is-yellow::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    background: var(--yellow);
+    border: 2px solid var(--bg-panel);
+    border-radius: 0;
+    cursor: crosshair;
+    box-shadow: 0 0 10px rgba(212, 200, 122, 0.5);
+    transition: background 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+
+.cyber-range.is-yellow::-webkit-slider-thumb:hover {
+    background: var(--yellow);
+    box-shadow: 0 0 16px rgba(212, 200, 122, 0.7);
+    transform: scale(1.1);
+}
+
+/* Firefox slider thumb */
+.cyber-range.is-cyan::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    background: var(--cyan);
+    border: 2px solid var(--bg-panel);
+    border-radius: 0;
+    cursor: crosshair;
+    box-shadow: 0 0 10px rgba(125, 216, 216, 0.5);
+}
+
+.cyber-range.is-yellow::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    background: var(--yellow);
+    border: 2px solid var(--bg-panel);
+    border-radius: 0;
+    cursor: crosshair;
+    box-shadow: 0 0 10px rgba(212, 200, 122, 0.5);
+}
+
+/* Additional color variants (thumb only) */
 .cyber-range.is-magenta::-webkit-slider-thumb { background: var(--magenta); }
 .cyber-range.is-magenta::-moz-range-thumb { background: var(--magenta); }

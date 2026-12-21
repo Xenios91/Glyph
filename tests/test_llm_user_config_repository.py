@@ -192,9 +192,7 @@ class TestApiKeyEncryption:
         try:
             from sqlalchemy import select
 
-            raw = (
-                await session.execute(select(LLMUserConfig).where(LLMUserConfig.user_id == 1))
-            ).scalar_one()
+            raw = (await session.execute(select(LLMUserConfig).where(LLMUserConfig.user_id == 1))).scalar_one()
         finally:
             await session.close()
         assert raw.api_key.startswith("enc1:")
@@ -214,8 +212,14 @@ class TestApiKeyEncryption:
         resolved = await resolve_user_llm_config(1)
         assert resolved.api_key == "sk-resolve-1"
 
-    async def test_resolve_returns_original_key_legacy_plaintext_row(self, fresh_auth_tables: Any) -> None:
-        """A row written before encryption (no enc1: prefix) still resolves."""
+    async def test_resolve_legacy_plaintext_row_treated_as_unset(self, fresh_auth_tables: Any) -> None:
+        """A row written before encryption (no enc1: prefix) resolves as unset.
+
+        The legacy-plaintext passthrough was retired in v0.5.0: such rows are
+        treated as unset (the user re-enters their key, which is then stored
+        encrypted) and the operator can re-encrypt them at rest with
+        ``python -m scripts.migrate_llm_keys``.
+        """
         await _seed_user()
         # Insert a legacy plaintext row directly, bypassing upsert.
         session = await get_async_session("auth")
@@ -226,7 +230,7 @@ class TestApiKeyEncryption:
             await session.close()
 
         resolved = await resolve_user_llm_config(1)
-        assert resolved.api_key == "legacy-plaintext-key"
+        assert resolved.api_key == ""
 
     async def test_corrupt_token_treated_as_unset(self, fresh_auth_tables: Any) -> None:
         """A token encrypted with a different key (rotation) yields an empty key."""

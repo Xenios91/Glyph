@@ -1,17 +1,48 @@
 """Binary similarity computation service.
 
 Provides batch pairwise similarity computation across multiple binaries
-with result persistence and caching.
+in memory.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Any, cast
 
 from loguru import logger
 
-from app.services.code_reuse_detector import FunctionDict
+from app.services.code_reuse_detector import FunctionDict, mean_similarity
 from app.utils.common import binary_function_to_dict
+
+
+def _best_match_with_count(
+    tokens_a: list[str],
+    candidates: list[dict[str, Any]],
+    compute_similarity: Callable[[list[str], list[str]], float],
+    comparisons: int,
+) -> tuple[float, int]:
+    """Find the best-matching candidate for a source token list.
+
+    Args:
+        tokens_a: Filtered tokens from the source function.
+        candidates: Candidate target function dicts.
+        compute_similarity: Similarity scoring function.
+        comparisons: Running count of comparisons (pairs with non-empty token lists).
+
+    Returns:
+        Tuple of (best_score, updated comparison count).
+
+    """
+    best_score = 0.0
+    for func_b in candidates:
+        tokens_b = func_b.get("tokenList", [])
+        if not tokens_b:
+            continue
+        comparisons += 1
+        score = compute_similarity(tokens_a, tokens_b)
+        if score > best_score:
+            best_score = score
+    return best_score, comparisons
 
 
 @dataclass
@@ -36,7 +67,7 @@ class SimilarityMatrixEntry:
 
 @dataclass
 class BinaryFunctionEmbeddings:
-    """Pre-computed token embeddings for a single binary.
+    """Pre-computed filtered function data for a single binary.
 
     Attributes:
         binary_id: Database id of the binary.
@@ -67,7 +98,8 @@ class BinarySimilarityService:
             binary_id: Database id of the binary.
 
         Returns:
-            BinaryFunctionEmbeddings with filtered functions, or None on error.
+            BinaryFunctionEmbeddings with filtered functions, or None if the
+            binary has no functions or tokenization/filtering fails.
 
         """
         from app.database.binary_repository import BinaryRepository
@@ -160,22 +192,15 @@ class BinarySimilarityService:
                 if not tokens_a:
                     continue
 
-                best_score = 0.0
-                for func_b in emb_b.filtered_functions:
-                    tokens_b = func_b.get("tokenList", [])
-                    if not tokens_b:
-                        continue
-
-                    total_comparisons += 1
-                    score = compute_similarity(tokens_a, tokens_b)
-                    if score > best_score:
-                        best_score = score
+                best_score, total_comparisons = _best_match_with_count(
+                    tokens_a, emb_b.filtered_functions, compute_similarity, total_comparisons
+                )
 
                 if best_score >= match_threshold:
                     matched_count += 1
                     similarity_scores.append(best_score)
 
-            overall = round(sum(similarity_scores) / len(similarity_scores), 4) if similarity_scores else 0.0
+            overall = mean_similarity(similarity_scores)
 
             entries.append(
                 SimilarityMatrixEntry(

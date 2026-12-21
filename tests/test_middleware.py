@@ -182,7 +182,8 @@ class TestCachedStaticFiles:
 
     @pytest.mark.asyncio
     async def test_cached_static_files_immutable_header(self, tmp_path: Any) -> None:
-        """Served files must carry Cache-Control + Immutable headers."""
+        """Served files must carry a Cache-Control header with the RFC 8246
+        ``immutable`` directive (not a standalone ``Immutable`` header)."""
         (tmp_path / "hello.txt").write_text("hello")
         static = CachedStaticFiles(directory=str(tmp_path))
         scope: dict[str, Any] = {
@@ -194,5 +195,6 @@ class TestCachedStaticFiles:
         }
         response = await static.get_response("hello.txt", scope)
         assert isinstance(response, FileResponse)
-        assert response.headers["Cache-Control"] == "public, max-age=86400"
-        assert response.headers["Immutable"] == "true"
+        assert response.headers["Cache-Control"] == "public, max-age=86400, immutable"
+        # The non-standard standalone header must not be present.
+        assert "immutable" not in response.headers

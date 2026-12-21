@@ -18,16 +18,16 @@
     text-align: center;
 }
 
-.page-header h1 {
-    font-family: var(--font-mono);
+.page-header .title {
+    font-family: var(--font-code);
     font-size: 2rem;
-    color: var(--color-primary);
+    color: var(--cyan);
     text-shadow: 0 0 10px var(--color-primary-glow);
     margin-bottom: 0.5rem;
 }
 
-.page-subtitle {
-    color: var(--color-text-muted);
+.page-header .subtitle {
+    color: var(--text-muted);
     font-size: 0.95rem;
 }
 
@@ -85,7 +85,7 @@
 
 .binary-checkbox-item input[type="checkbox"] {
     margin-right: 0.75rem;
-    accent-color: var(--color-primary);
+    accent-color: var(--cyan);
     width: 16px;
     height: 16px;
     cursor: pointer;
@@ -94,13 +94,13 @@
 .binary-checkbox-item label {
     cursor: pointer;
     flex: 1;
-    font-family: var(--font-mono);
+    font-family: var(--font-code);
     font-size: 0.85rem;
     color: var(--color-text);
 }
 
 .binary-checkbox-item .binary-id {
-    color: var(--color-text-muted);
+    color: var(--text-muted);
     font-size: 0.75rem;
     margin-left: 0.5rem;
 }
@@ -117,9 +117,9 @@
 }
 
 .selection-count {
-    font-family: var(--font-mono);
+    font-family: var(--font-code);
     font-size: 0.85rem;
-    color: var(--color-primary);
+    color: var(--cyan);
     margin: 0 0.5rem;
 }
 
@@ -145,16 +145,16 @@
 .progress-bar-fill {
     width: 0%;
     height: 100%;
-    background: linear-gradient(90deg, var(--color-primary), var(--color-accent));
+    background: linear-gradient(90deg, var(--cyan), var(--color-accent));
     border-radius: 12px;
     transition: width 0.3s ease;
     box-shadow: 0 0 10px var(--color-primary-glow);
 }
 
 #progress-text {
-    font-family: var(--font-mono);
+    font-family: var(--font-code);
     font-size: 0.85rem;
-    color: var(--color-text-muted);
+    color: var(--text-muted);
 }
 
 /* ---------------------------------------------------------------------------
@@ -179,7 +179,7 @@
 }
 
 .saved-computation-item:hover {
-    border-color: var(--color-primary);
+    border-color: var(--cyan);
     box-shadow: 0 0 8px var(--color-primary-glow);
 }
 
@@ -188,15 +188,15 @@
 }
 
 .saved-computation-name {
-    font-family: var(--font-mono);
+    font-family: var(--font-code);
     font-size: 1rem;
-    color: var(--color-primary);
+    color: var(--cyan);
     margin-bottom: 0.25rem;
 }
 
 .saved-computation-meta {
     font-size: 0.8rem;
-    color: var(--color-text-muted);
+    color: var(--text-muted);
 }
 
 .saved-computation-status {
@@ -204,7 +204,7 @@
     padding: 0.2rem 0.6rem;
     border-radius: 10px;
     font-size: 0.75rem;
-    font-family: var(--font-mono);
+    font-family: var(--font-code);
     text-transform: uppercase;
 }
 
@@ -270,14 +270,14 @@
 }
 
 .results-header .task-name {
-    font-family: var(--font-mono);
-    color: var(--color-primary);
+    font-family: var(--font-code);
+    color: var(--cyan);
     font-size: 1rem;
 }
 
 .results-header .task-meta {
     font-size: 0.8rem;
-    color: var(--color-text-muted);
+    color: var(--text-muted);
 }
 
 /* ---------------------------------------------------------------------------
@@ -325,9 +325,9 @@
     position: absolute;
     padding: 0.5rem 0.75rem;
     background: rgba(0, 0, 0, 0.9);
-    border: 1px solid var(--color-primary);
+    border: 1px solid var(--cyan);
     border-radius: 4px;
-    font-family: var(--font-mono);
+    font-family: var(--font-code);
     font-size: 0.8rem;
     color: var(--color-text);
     pointer-events: none;
@@ -358,7 +358,7 @@
 }
 
 .cyber-table th[data-sort]:hover {
-    color: var(--color-primary);
+    color: var(--cyan);
 }
 
 .cyber-table th[aria-sort="ascending"]::after {
@@ -375,7 +375,7 @@
     display: inline-block;
     padding: 0.2rem 0.6rem;
     border-radius: 10px;
-    font-family: var(--font-mono);
+    font-family: var(--font-code);
     font-size: 0.85rem;
     font-weight: bold;
 }
@@ -392,7 +392,7 @@
 .empty-state {
     text-align: center;
     padding: 2rem;
-    color: var(--color-text-muted);
+    color: var(--text-muted);
 }
 
 .empty-state p {
@@ -409,8 +409,8 @@
     justify-content: center;
     gap: 0.75rem;
     padding: 2rem;
-    color: var(--color-text-muted);
-    font-family: var(--font-mono);
+    color: var(--text-muted);
+    font-family: var(--font-code);
     font-size: 0.85rem;
 }
 
@@ -418,13 +418,9 @@
     width: 20px;
     height: 20px;
     border: 2px solid var(--color-border);
-    border-top-color: var(--color-primary);
+    border-top-color: var(--cyan);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-    to { transform: rotate(360deg); }
 }
 
 /* ---------------------------------------------------------------------------

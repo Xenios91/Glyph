@@ -1,12 +1,13 @@
 {% extends "layout.html" %}
 {% block head %}
+<link rel="stylesheet" href="{{ static_url(request, 'css/components/scan-shared.css') }}">
 <link rel="stylesheet" href="{{ static_url(request, 'css/behavioral_scan_style.css') }}">
 {% endblock head %}
 {% block content %}
 <div class="content blue-bg">
-    <div class="center-contents">
-        <h2>Behavioral Scan</h2>
-        <p class="scanner-description">
+    <div class="page-header">
+        <p class="title">Behavioral Scan</p>
+        <p class="subtitle scanner-description">
             Scan analyzed binaries for malware-associated behaviors using the behavioral signature catalog.
             Select a model, prediction task, or binary from the library to begin scanning.
         </p>
@@ -123,54 +124,51 @@
     </div>
 </div>
 
+{% from 'components/modal.html' import modal %}
+
 <!-- Finding Details Modal -->
-<div id="context-modal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="context-modal-title">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h3 id="context-modal-title">Behavior Details</h3>
-            <button type="button" class="modal-close" id="modal-close-btn" aria-label="Close modal">&times;</button>
+{% call modal('context-modal', 'Behavior Details', 'context-modal-title', 'modal-close-btn') %}
+    <div class="modal-body">
+        <!-- Metadata Summary Bar -->
+        <div class="finding-summary">
+            <div class="summary-item">
+                <span class="summary-label">Behavior</span>
+                <span class="summary-value" id="modal-behavior-name"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Category</span>
+                <span class="summary-value" id="modal-behavior-category"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Containing</span>
+                <span class="summary-value" id="modal-containing-function"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Severity</span>
+                <span class="summary-value" id="modal-severity"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">MITRE ATT&CK</span>
+                <span class="summary-value" id="modal-attck"></span>
+            </div>
         </div>
-        <div class="modal-body">
-            <!-- Metadata Summary Bar -->
-            <div class="finding-summary">
-                <div class="summary-item">
-                    <span class="summary-label">Behavior</span>
-                    <span class="summary-value" id="modal-behavior-name"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Category</span>
-                    <span class="summary-value" id="modal-behavior-category"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Containing</span>
-                    <span class="summary-value" id="modal-containing-function"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Severity</span>
-                    <span class="summary-value" id="modal-severity"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">MITRE ATT&CK</span>
-                    <span class="summary-value" id="modal-attck"></span>
-                </div>
-            </div>
-            <div class="finding-description">
-                <p><strong>Description:</strong> <span id="modal-description"></span></p>
-                <p><strong>Matched Evidence:</strong> <span id="modal-matched-evidence"></span></p>
-            </div>
-            <!-- Code Sections -->
-            <div class="code-sections">
-                <div class="context-code is-hidden" id="containing-code-section">
-                    <h4>Containing Function Code</h4>
-                    <pre id="modal-containing-code"><code></code></pre>
-                </div>
+        <div class="finding-description">
+            <p><strong>Description:</strong> <span id="modal-description"></span></p>
+            <p><strong>Matched Evidence:</strong> <span id="modal-matched-evidence"></span></p>
+        </div>
+        <!-- Code Sections -->
+        <div class="code-sections">
+            <div class="context-code is-hidden" id="containing-code-section">
+                <h4>Containing Function Code</h4>
+                <pre id="modal-containing-code"><code></code></pre>
             </div>
         </div>
     </div>
-</div>
+{% endcall %}
 
 {% endblock content %}
 
 {% block scripts %}
+<script src="{{ static_url(request, 'js/scan_shared.js') }}" defer></script>
 <script src="{{ static_url(request, 'js/behavioral_scan.js') }}" defer></script>
 {% endblock scripts %}

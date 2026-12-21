@@ -3,6 +3,9 @@ name: Test
 on:
   push:
     branches: [ "main" ]
+    # Run the full suite when a release tag is pushed so a tag never ships
+    # from a commit that was never tested (see RELEASE_READINESS_V0.5.0.md, item 16).
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
 
@@ -21,8 +24,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install .[dev]
-        pip install pytest-cov hypothesis pytest-xdist
+        pip install -r requirements-dev.txt
     - name: Run unit tests with coverage (parallel)
       run: |
         pytest tests/ --ignore=tests/e2e -v -n auto --dist loadgroup --cov=app --cov-report=xml --cov-report=term-missing --cov-fail-under=70
@@ -45,13 +47,13 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install .[test]
+        pip install -r requirements-test.txt
     - name: Install Playwright browsers
       run: |
         playwright install chromium --with-deps
     - name: Run E2E tests
       run: |
-        pytest tests/e2e -v
+        pytest tests/e2e -v --no-cov
     - name: Upload Playwright report on failure
       uses: actions/upload-artifact@v4
       if: failure()

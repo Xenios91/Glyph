@@ -1,12 +1,13 @@
 {% extends "layout.html" %}
 {% block head %}
+<link rel="stylesheet" href="{{ static_url(request, 'css/components/scan-shared.css') }}">
 <link rel="stylesheet" href="{{ static_url(request, 'css/dangerous_functions_style.css') }}">
 {% endblock head %}
 {% block content %}
 <div class="content blue-bg">
-    <div class="center-contents">
-        <h2>Dangerous Function Scanner</h2>
-        <p class="scanner-description">
+    <div class="page-header">
+        <p class="title">Dangerous Function Scanner</p>
+        <p class="subtitle scanner-description">
             Scan analyzed binaries for insecure functions that may lead to vulnerabilities.
             Select a model, prediction task, or binary from the library to begin scanning.
         </p>
@@ -36,6 +37,10 @@
             <button type="button" id="llm-check-btn" class="cyber-btn is-magenta" disabled aria-label="Check with LLM">
                 <span class="btn-text">Check with LLM</span>
                 <span class="btn-loading is-hidden">Analyzing with LLM...</span>
+            </button>
+            <button type="button" id="taint-all-btn" class="cyber-btn is-cyan" disabled aria-label="Run taint analysis for all findings">
+                <span class="btn-text">Run Taint Analysis</span>
+                <span class="btn-loading is-hidden">Analyzing&hellip;</span>
             </button>
             <button type="button" class="cyber-btn is-primary back-btn" data-fallback="/" aria-label="Go back">Go Back</button>
         </div>
@@ -104,6 +109,7 @@
                         <th scope="col" data-sort="function_name" aria-sort="none">Dangerous Function</th>
                         <th scope="col" data-sort="containing_function" aria-sort="none">Containing Function</th>
                         <th scope="col" data-sort="severity" aria-sort="none">Severity</th>
+                        <th scope="col" data-sort="taint" aria-sort="none">Taint</th>
                         <th scope="col" data-sort="llm" aria-sort="none">LLM</th>
                     </tr>
                 </thead>
@@ -131,188 +137,173 @@
     </div>
 </div>
 
+{% from 'components/modal.html' import modal %}
+
 <!-- Finding Details Modal -->
-<div id="context-modal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="context-modal-title">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h3 id="context-modal-title">Finding Details</h3>
-            <button type="button" class="modal-close" id="modal-close-btn" aria-label="Close modal">&times;</button>
-        </div>
-        <div class="modal-body">
-            <!-- Metadata Summary Bar -->
-            <div class="finding-summary">
-                <div class="summary-item">
-                    <span class="summary-label">Dangerous Function</span>
-                    <span class="summary-value" id="modal-function-name"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Containing</span>
-                    <span class="summary-value" id="modal-containing-function"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Severity</span>
-                    <span class="summary-value" id="modal-severity"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">CWE</span>
-                    <span class="summary-value" id="modal-cwe"></span>
-                </div>
+{% call modal('context-modal', 'Finding Details', 'context-modal-title', 'modal-close-btn') %}
+    <div class="modal-body">
+        <!-- Metadata Summary Bar -->
+        <div class="finding-summary">
+            <div class="summary-item">
+                <span class="summary-label">Dangerous Function</span>
+                <span class="summary-value" id="modal-function-name"></span>
             </div>
-            <div class="finding-description">
-                <p><strong>Description:</strong> <span id="modal-description"></span></p>
-                <p><strong>Safe Alternative:</strong> <span id="modal-safe-alternative"></span></p>
+            <div class="summary-item">
+                <span class="summary-label">Containing</span>
+                <span class="summary-value" id="modal-containing-function"></span>
             </div>
-            <!-- Code Sections -->
-            <div class="code-sections">
-                <div class="context-code">
-                    <h4>Usage Context</h4>
-                    <pre id="modal-usage-context"><code></code></pre>
-                </div>
-                <div class="context-code is-hidden" id="containing-code-section">
-                    <h4>Containing Function Code</h4>
-                    <pre id="modal-containing-code"><code></code></pre>
-                </div>
+            <div class="summary-item">
+                <span class="summary-label">Severity</span>
+                <span class="summary-value" id="modal-severity"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">CWE</span>
+                <span class="summary-value" id="modal-cwe"></span>
             </div>
         </div>
-        <!-- Context Modal Footer -->
-        <div class="modal-footer">
-            <button type="button" id="taint-analyze-btn" class="cyber-btn is-cyan" disabled aria-label="Run taint analysis">
-                <span class="btn-text">Run Taint Analysis</span>
-                <span class="btn-loading is-hidden">Analyzing...</span>
-            </button>
+        <div class="finding-description">
+            <p><strong>Description:</strong> <span id="modal-description"></span></p>
+            <p><strong>Safe Alternative:</strong> <span id="modal-safe-alternative"></span></p>
+        </div>
+        <!-- Code Sections -->
+        <div class="code-sections">
+            <div class="context-code">
+                <h4>Usage Context</h4>
+                <pre id="modal-usage-context"><code></code></pre>
+            </div>
+            <div class="context-code is-hidden" id="containing-code-section">
+                <h4>Containing Function Code</h4>
+                <pre id="modal-containing-code"><code></code></pre>
+            </div>
         </div>
     </div>
-</div>
+    <!-- Context Modal Footer -->
+    <div class="modal-footer">
+        <button type="button" id="taint-analyze-btn" class="cyber-btn is-cyan" disabled aria-label="Run taint analysis">
+            <span class="btn-text">Run Taint Analysis</span>
+            <span class="btn-loading is-hidden">Analyzing...</span>
+        </button>
+    </div>
+{% endcall %}
 
 <!-- LLM Analysis Modal -->
-<div id="llm-modal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="llm-modal-title">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h3 id="llm-modal-title">LLM Analysis</h3>
-            <button type="button" class="modal-close" id="llm-modal-close-btn" aria-label="Close modal">&times;</button>
+{% call modal('llm-modal', 'LLM Analysis', 'llm-modal-title', 'llm-modal-close-btn') %}
+    <div class="modal-body">
+        <!-- Metadata Summary Bar -->
+        <div class="finding-summary">
+            <div class="summary-item">
+                <span class="summary-label">Dangerous Function</span>
+                <span class="summary-value" id="llm-modal-function-name"></span>
+                <span id="llm-modal-verdict" class="llm-verdict-pill is-hidden"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Containing</span>
+                <span class="summary-value" id="llm-modal-containing-function"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Source</span>
+                <span class="summary-value" id="llm-modal-source"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Model</span>
+                <span class="summary-value" id="llm-modal-model"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Elapsed</span>
+                <span class="summary-value" id="llm-modal-elapsed"></span>
+            </div>
         </div>
-        <div class="modal-body">
-            <!-- Metadata Summary Bar -->
-            <div class="finding-summary">
-                <div class="summary-item">
-                    <span class="summary-label">Dangerous Function</span>
-                    <span class="summary-value" id="llm-modal-function-name"></span>
-                    <span id="llm-modal-verdict" class="llm-verdict-pill is-hidden"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Containing</span>
-                    <span class="summary-value" id="llm-modal-containing-function"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Source</span>
-                    <span class="summary-value" id="llm-modal-source"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Model</span>
-                    <span class="summary-value" id="llm-modal-model"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Elapsed</span>
-                    <span class="summary-value" id="llm-modal-elapsed"></span>
-                </div>
-            </div>
-            <!-- Error Section (shown only for failed findings) -->
-            <div class="llm-error-section is-hidden" id="llm-modal-error-section">
-                <h4>Analysis Failed</h4>
-                <p id="llm-modal-error-message"></p>
-                <button type="button" id="llm-modal-retry-btn" class="cyber-btn is-magenta is-small">Retry This Finding</button>
-            </div>
-            <!-- Analysis Text (escaped, pre-wrap) -->
-            <div class="llm-analysis-section" id="llm-modal-analysis-section">
-                <h4>LLM Analysis</h4>
-                <div class="llm-analysis-content" id="llm-modal-analysis"></div>
-            </div>
+        <!-- Error Section (shown only for failed findings) -->
+        <div class="llm-error-section is-hidden" id="llm-modal-error-section">
+            <h4>Analysis Failed</h4>
+            <p id="llm-modal-error-message"></p>
+            <button type="button" id="llm-modal-retry-btn" class="cyber-btn is-magenta is-small">Retry This Finding</button>
+        </div>
+        <!-- Analysis Text (escaped, pre-wrap) -->
+        <div class="llm-analysis-section" id="llm-modal-analysis-section">
+            <h4>LLM Analysis</h4>
+            <div class="llm-analysis-content" id="llm-modal-analysis"></div>
         </div>
     </div>
-</div>
+{% endcall %}
 
 <!-- Taint Analysis Modal -->
-<div id="taint-modal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="taint-modal-title">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h3 id="taint-modal-title">Taint Analysis</h3>
-            <button type="button" class="modal-close" id="taint-modal-close-btn" aria-label="Close modal">&times;</button>
+{% call modal('taint-modal', 'Taint Analysis', 'taint-modal-title', 'taint-modal-close-btn') %}
+    <div class="modal-body">
+        <!-- Metadata Summary Bar -->
+        <div class="finding-summary taint-summary">
+            <div class="summary-item">
+                <span class="summary-label">Dangerous Function</span>
+                <span class="summary-value" id="taint-modal-function-name"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Sink</span>
+                <span class="summary-value" id="taint-modal-sink"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Binary</span>
+                <span class="summary-value" id="taint-modal-binary"></span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Tainted Callers</span>
+                <span class="summary-value" id="taint-modal-tainted-count"></span>
+            </div>
         </div>
-        <div class="modal-body">
-            <!-- Metadata Summary Bar -->
-            <div class="finding-summary taint-summary">
-                <div class="summary-item">
-                    <span class="summary-label">Dangerous Function</span>
-                    <span class="summary-value" id="taint-modal-function-name"></span>
+        <!-- Error Section (shown only when the request fails) -->
+        <div class="llm-error-section is-hidden" id="taint-modal-error-section">
+            <h4>Taint Analysis Failed</h4>
+            <p id="taint-modal-error-message"></p>
+        </div>
+        <!-- Risk Summary -->
+        <div class="taint-risk-section" id="taint-risk-section">
+            <h4>Risk Summary</h4>
+            <p class="taint-risk-note">
+                Call-graph reachability approximation: the functions below are
+                <em>potentially tainted callers</em> &mdash; they can reach the sink,
+                not a proven data flow.
+            </p>
+            <div class="taint-risk-list">
+                <div class="taint-risk-item">
+                    <span class="taint-risk-label">Entry points reaching sink</span>
+                    <span class="taint-risk-value" id="taint-entry-points"></span>
                 </div>
-                <div class="summary-item">
-                    <span class="summary-label">Sink</span>
-                    <span class="summary-value" id="taint-modal-sink"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Binary</span>
-                    <span class="summary-value" id="taint-modal-binary"></span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-label">Tainted Callers</span>
-                    <span class="summary-value" id="taint-modal-tainted-count"></span>
-                </div>
-            </div>
-            <!-- Error Section (shown only when the request fails) -->
-            <div class="llm-error-section is-hidden" id="taint-modal-error-section">
-                <h4>Taint Analysis Failed</h4>
-                <p id="taint-modal-error-message"></p>
-            </div>
-            <!-- Risk Summary -->
-            <div class="taint-risk-section" id="taint-risk-section">
-                <h4>Risk Summary</h4>
-                <p class="taint-risk-note">
-                    Call-graph reachability approximation: the functions below are
-                    <em>potentially tainted callers</em> &mdash; they can reach the sink,
-                    not a proven data flow.
-                </p>
-                <div class="taint-risk-list">
-                    <div class="taint-risk-item">
-                        <span class="taint-risk-label">Entry points reaching sink</span>
-                        <span class="taint-risk-value" id="taint-entry-points"></span>
-                    </div>
-                    <div class="taint-risk-item">
-                        <span class="taint-risk-label">Input receivers reaching sink</span>
-                        <span class="taint-risk-value" id="taint-input-receivers"></span>
-                    </div>
+                <div class="taint-risk-item">
+                    <span class="taint-risk-label">Input receivers reaching sink</span>
+                    <span class="taint-risk-value" id="taint-input-receivers"></span>
                 </div>
             </div>
-            <!-- Tainted Callers Table -->
-            <div class="taint-callers-section" id="taint-callers-section">
-                <h4>Potentially Tainted Callers</h4>
-                <div class="cyber-table-responsive">
-                    <table class="cyber-table is-bordered taint-callers-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">Function</th>
-                                <th scope="col">Entrypoint</th>
-                                <th scope="col">Depth</th>
-                                <th scope="col">Flags</th>
-                            </tr>
-                        </thead>
-                        <tbody id="taint-callers-body">
-                            <!-- Populated by JavaScript -->
-                        </tbody>
-                    </table>
-                </div>
+        </div>
+        <!-- Tainted Callers Table -->
+        <div class="taint-callers-section" id="taint-callers-section">
+            <h4>Potentially Tainted Callers</h4>
+            <div class="cyber-table-responsive">
+                <table class="cyber-table is-bordered taint-callers-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Function</th>
+                            <th scope="col">Entrypoint</th>
+                            <th scope="col">Depth</th>
+                            <th scope="col">Flags</th>
+                        </tr>
+                    </thead>
+                    <tbody id="taint-callers-body">
+                        <!-- Populated by JavaScript -->
+                    </tbody>
+                </table>
             </div>
-            <!-- Taint Paths -->
-            <div class="taint-paths-section is-hidden" id="taint-paths-section">
-                <h4>Taint Paths (source &rarr; sink)</h4>
-                <ul class="taint-paths" id="taint-paths"></ul>
-            </div>
+        </div>
+        <!-- Taint Paths -->
+        <div class="taint-paths-section is-hidden" id="taint-paths-section">
+            <h4>Taint Paths (source &rarr; sink)</h4>
+            <ul class="taint-paths" id="taint-paths"></ul>
         </div>
     </div>
-</div>
+{% endcall %}
 
 {% endblock content %}
 
 {% block scripts %}
 <script src="{{ static_url(request, 'js/markdown.js') }}" defer></script>
+<script src="{{ static_url(request, 'js/scan_shared.js') }}" defer></script>
 <script src="{{ static_url(request, 'js/dangerous_functions.js') }}" defer></script>
 {% endblock scripts %}

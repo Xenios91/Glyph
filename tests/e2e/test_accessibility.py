@@ -249,17 +249,6 @@ class TestARIAAttributes:
         error_container = page.locator("#login-error")
         expect(error_container).to_have_attribute("aria-live", "assertive")
 
-    def test_run_task_status_has_aria_live(self, page: Any, server: Any) -> None:
-        """Verify run task status container has aria-live='polite'."""
-        register_and_login(page)
-        page.goto("http://127.0.0.1:8000/run-task")
-        page.wait_for_load_state("networkidle")
-
-        task_status = page.locator("#task-status")
-        if task_status.count() > 0:
-            expect(task_status).to_have_attribute("aria-live", "polite")
-
-
 class TestScreenReaderCompatibility:
     """Tests for screen reader compatibility attributes."""
 

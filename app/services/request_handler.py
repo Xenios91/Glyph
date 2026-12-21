@@ -123,10 +123,10 @@ class PredictionRequest(DataHandler):
         Args:
             req_uuid: Unique identifier for this request.
             model_name: Name of the trained model to use.
-            data: Raw request data containing taskName and functionsMap.
+            data: Raw request data containing taskName (or task_name) and functionsMap.
 
         Raises:
-            ValueError: If taskName is missing.
+            ValueError: If neither taskName nor task_name is present.
 
         """
         super().__init__(req_uuid, data, model_name)

@@ -7,7 +7,7 @@ representing which functions call which other functions within a binary.
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from loguru import logger
 
@@ -220,7 +220,10 @@ class CallGraphService:
                     key = (caller, callee_candidate)
                     edge_counts[key] = edge_counts.get(key, 0) + 1
 
-        # Build edges from counted calls
+        # Build edges from counted calls. edge_counts is keyed by (caller,
+        # callee), so the build path appends each pair to callers/callees at
+        # most once. Read sites still de-duplicate defensively, since nodes
+        # may be constructed directly with duplicates (e.g. in tests).
         for (caller, callee), count in edge_counts.items():
             edge = CallEdge(caller=caller, callee=callee, call_count=count)
             graph.edges.append(edge)
@@ -241,6 +244,24 @@ class CallGraphService:
         return graph
 
     @staticmethod
+    def _get_relations(graph: CallGraph, function_name: str, kind: Literal["callers", "callees"]) -> list[str]:
+        """Return the sorted, de-duplicated callers or callees of a function.
+
+        Args:
+            graph: The generated call graph.
+            function_name: Name of the target function.
+            kind: Which relationship to read ("callers" or "callees").
+
+        Returns:
+            Sorted list of related function names (empty if the node is absent).
+
+        """
+        node = graph.nodes.get(function_name)
+        if node is None:
+            return []
+        return sorted(set(getattr(node, kind)))
+
+    @staticmethod
     def get_function_callers(graph: CallGraph, function_name: str) -> list[str]:
         """Get all functions that call the specified function.
 
@@ -252,10 +273,7 @@ class CallGraphService:
             List of caller function names.
 
         """
-        node = graph.nodes.get(function_name)
-        if node is None:
-            return []
-        return sorted(set(node.callers))
+        return CallGraphService._get_relations(graph, function_name, "callers")
 
     @staticmethod
     def get_function_callees(graph: CallGraph, function_name: str) -> list[str]:
@@ -269,10 +287,7 @@ class CallGraphService:
             List of callee function names.
 
         """
-        node = graph.nodes.get(function_name)
-        if node is None:
-            return []
-        return sorted(set(node.callees))
+        return CallGraphService._get_relations(graph, function_name, "callees")
 
     @staticmethod
     def find_entry_points(graph: CallGraph) -> list[str]:

@@ -228,7 +228,7 @@ class TestTaintNegativeControls:
                 {
                     "functionName": f"f{i}",
                     "lowAddress": f"0x40{i:04x}",
-                    "tokenList": [f"f{i}", "() {", f"f{i+1}();", "}"]
+                    "tokenList": [f"f{i}", "() {", f"f{i + 1}();", "}"]
                     if i + 1 < n
                     else [f"f{i}", "() {", "sink();", "}"],
                 }

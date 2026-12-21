@@ -32,13 +32,13 @@ function initRegisterForm() {
     form.setAttribute('data-initialized', 'true');
 
     // Real-time validation for username (min 3 characters)
-    setupFieldValidation(usernameInput, value => value.length >= 3);
+    window.Glyph.common.setupFieldValidation(usernameInput, value => value.length >= 3);
 
     // Real-time validation for email
-    setupFieldValidation(emailInput, value => !value || isValidEmail(value));
+    window.Glyph.common.setupFieldValidation(emailInput, value => !value || isValidEmail(value));
 
     // Real-time validation for password (min 8 characters)
-    setupFieldValidation(passwordInput, value => value.length >= 8);
+    window.Glyph.common.setupFieldValidation(passwordInput, value => value.length >= 8);
 
     // Real-time validation for confirm password
     confirmPasswordInput.addEventListener('input', function() {
@@ -134,4 +134,4 @@ function initRegisterForm() {
 }
 
 // Initialize when DOM is ready using shared utility
-onDomReady(initRegisterForm);
+window.Glyph.common.onDomReady(initRegisterForm);

@@ -9,8 +9,8 @@
 
     <!-- Page Header -->
     <div class="page-header">
-        <h1>Binary Similarity Dashboard</h1>
-        <p class="page-subtitle">Compute and visualize pairwise similarity across your binary collection</p>
+        <p class="title">Binary Similarity Dashboard</p>
+        <p class="subtitle">Compute and visualize pairwise similarity across your binary collection</p>
     </div>
 
     <!-- Binary Selection Panel -->
@@ -18,13 +18,13 @@
         <h2 id="selection-title">Select Binaries to Compare</h2>
 
         <div class="selection-controls">
-            <label class="cyber-field">
-                <span for="task-name-input">Task Name</span>
+            <label class="cyber-field" for="task-name-input">
+                <span>Task Name</span>
                 <input type="text" id="task-name-input" class="cyber-input" placeholder="e.g., malware_family_comparison" maxlength="128" value="similarity_computation">
             </label>
 
-            <label class="cyber-field">
-                <span for="threshold-input">Match Threshold</span>
+            <label class="cyber-field" for="threshold-input">
+                <span>Match Threshold</span>
                 <input type="number" id="threshold-input" class="cyber-input" min="0" max="1" step="0.05" value="0.70">
             </label>
         </div>
@@ -117,5 +117,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ static_url(request, 'js/similarity_dashboard.js') }}"></script>
+<script src="{{ static_url(request, 'js/similarity_dashboard.js') }}" defer></script>
 {% endblock %}

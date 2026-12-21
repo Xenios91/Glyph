@@ -13,11 +13,11 @@ Glyph decompiles 32- and 64-bit ELF binaries with Ghidra and applies machine lea
 
 All capabilities are available through a modern web UI and a fully authenticated REST API (JWT tokens or API keys), with long-running work executed as background tasks.
 
-## Version 0.4.0
+## Version 0.5.0
 
 ### Features
 
-- Behavioral scanning: detect malware-associated behaviors (anti-debugging, anti-sandbox/anti-VM, process injection, credential harvesting, network C2, persistence, obfuscation/anti-analysis) against a curated signature catalog, with per-finding evidence from decompiled code
+- Behavioral scanning: detect malware-associated behaviors (anti-debugging, anti-sandbox/anti-VM, process injection, credential harvesting, network C2, persistence, command execution, obfuscation/anti-analysis) against a curated signature catalog, with per-finding evidence from decompiled code
 - Taint analysis for dangerous function findings: call-graph-based reachability showing which functions (especially entry points) can reach a dangerous call site
 - SSRF protection for user-configured LLM endpoints: outbound requests are resolved and validated against internal/reserved address ranges, with DNS-rebinding mitigation
 - Per-user LLM API keys are stored encrypted at rest (Fernet)
@@ -62,7 +62,9 @@ Glyph was also featured in **Black Hat Arsenal 2023** and **Defcon Demo Labs**.
 
 ### Continuous Integration
 
+[![Test](https://github.com/Xenios91/Glyph/actions/workflows/test.yml/badge.svg)](https://github.com/Xenios91/Glyph/actions/workflows/test.yml)
 [![CodeQL](https://github.com/Xenios91/Glyph/actions/workflows/codeql.yml/badge.svg)](https://github.com/Xenios91/Glyph/actions/workflows/codeql.yml)
+[![Dependency Review](https://github.com/Xenios91/Glyph/actions/workflows/dependency-review.yml/badge.svg)](https://github.com/Xenios91/Glyph/actions/workflows/dependency-review.yml)
 [![Ruff](https://github.com/Xenios91/Glyph/actions/workflows/ruff.yml/badge.svg)](https://github.com/Xenios91/Glyph/actions/workflows/ruff.yml)
 
 ### Resources
@@ -117,7 +119,7 @@ source glyph_venv/bin/activate  # On Windows: glyph_venv\Scripts\activate
 ### 4. Install Dependencies
 
 ```bash
-pip install .
+pip install -r requirements.txt
 ```
 
 > **Note:** PyGhidra (used for Ghidra decompilation) is not included in the base install. Install it separately, e.g. `pip install pyghidra`, before running analysis.
@@ -127,6 +129,8 @@ pip install .
 Before running Glyph, you **must** update the [`config.yml`](config.yml) file with your own settings:
 
 - **`jwt_secret_key`**: Replace the default value (`change-me-in-production`) with a strong, randomly generated secret key. This key is used to sign JWT tokens for authentication and **should never be used in production with the default value**. In production, prefer providing it via the `GLYPH_JWT_SECRET_KEY` environment variable and remove the `jwt_secret_key` key from `config.yml` (the file takes precedence over the environment).
+
+> ⚠️ **Production startup requirement:** in production mode (`GLYPH_ENV=production`), the app **refuses to start** while `jwt_secret_key` is the default `change-me-in-production` (or shorter than 32 characters). Because `config.yml` takes precedence over environment variables, a `config.yml` that still carries the default secret will mask `GLYPH_JWT_SECRET_KEY` and the app will fail at startup — under Docker Compose (`restart: unless-stopped`) this appears as a crash-loop. Before running in production, set a strong `jwt_secret_key` in `config.yml` (or delete that key from the file and rely on the environment variable). See [SECURITY.md → Production Startup Guards](SECURITY.md#production-startup-guards).
 
 Example configuration:
 
@@ -162,7 +166,6 @@ logging:
     app.processing: DEBUG
     uvicorn: INFO
 max_file_size_mb: 512
-prediction_probability_threshold: 50.0
 ```
 
 The `llm` block is optional and disabled by default. It configures the OpenAI-compatible endpoint used for LLM-assisted analysis of dangerous function findings. Individual users can override these global defaults with their own endpoint settings from the **Profile → LLM** tab. The full field reference is available in [docs/DANGEROUS_FUNCTIONS.md](docs/DANGEROUS_FUNCTIONS.md).
@@ -181,12 +184,14 @@ For production, run without `--reload`:
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-> **Production note:** Set `GLYPH_USE_HTTPS=true` (or `use_https: true` in `config.yml`) in production, including when deploying behind a TLS-terminating reverse proxy. Without it, JWT cookies are sent without the `Secure` flag and the HSTS header is absent.
+> **Production note:** Set `GLYPH_USE_HTTPS=true` (or `use_https: true` in `config.yml`) in production, including when deploying behind a TLS-terminating reverse proxy. Without it, JWT cookies are sent without the `Secure` flag and the HSTS header is absent. This is a **deliberate, non-fatal** guard: the app logs a `CRITICAL` line (`use_https is False in production!`) and continues to start, so deployments that cannot use HTTPS are not blocked — see [SECURITY.md → Production Startup Guards](SECURITY.md#production-startup-guards) for the rationale and operator action.
+
+> **Upgrading to 0.5.0 — LLM API keys:** if you are upgrading from a version that stored per-user LLM API keys, run the one-time, idempotent migration `python -m scripts.migrate_llm_keys` (with `GLYPH_SECRET_CIPHER_KEY` set to your real cipher key) to re-encrypt any keys still stored as plaintext. Starting with 0.5.0, values without the `enc1:` prefix are no longer used as plaintext — they are treated as "no key set" until re-encrypted or re-saved by the user.
 
 ### 7. Access the Application
 
 - **Web UI**: Open [http://localhost:8000](http://localhost:8000) in your browser.
-- **API Documentation**: Open [http://localhost:8000/docs](http://localhost:8000/docs) to view the interactive Swagger UI.
+- **API Documentation**: Open [http://localhost:8000/docs](http://localhost:8000/docs) to view the interactive Swagger UI (note: the OpenAPI/Swagger endpoints are disabled when `GLYPH_ENV=production`).
 - **Health Checks**: Open [http://localhost:8000/health](http://localhost:8000/health) for the liveness probe, or [http://localhost:8000/ready](http://localhost:8000/ready) for the readiness probe (useful for Kubernetes and other orchestrators).
 
 ## About

@@ -1,0 +1,10 @@
+[
+  {"functionName": "main", "lowAddress": "0x401000",
+   "tokenList": ["int", "main()", "{", "inject_stage();", "return", "0;", "}"]},
+  {"functionName": "inject_stage", "lowAddress": "0x401030",
+   "tokenList": ["void", "inject_stage()", "{", "alloc_remote();", "}"]},
+  {"functionName": "alloc_remote", "lowAddress": "0x401060",
+   "tokenList": ["void", "alloc_remote()", "{", "write_payload();", "}"]},
+  {"functionName": "write_payload", "lowAddress": "0x401090",
+   "tokenList": ["void", "write_payload()", "{", "WriteProcessMemory(hProc,", "addr,", "buf,", "len,", "NULL);", "}"]}
+]

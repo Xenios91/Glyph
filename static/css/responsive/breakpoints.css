@@ -41,13 +41,13 @@
         padding: 1rem;
         gap: 0;
         overflow-y: auto;
-        transition: right var(--animation-slow) ease;
+        transition: right var(--duration-slow) ease;
         z-index: 99;
     }
 
     .nav-links.is-open {
         right: 0;
-        animation: nav-slide-in var(--animation-slow) ease forwards;
+        animation: nav-slide-in var(--duration-slow) ease forwards;
     }
 
     .nav-links a {

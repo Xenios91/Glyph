@@ -93,9 +93,7 @@ def _goto_callgraph_tab(page: Any) -> None:
 
 def _canvas_data_url(page: Any) -> str:
     """Return the canvas contents as a data URL (empty string if absent)."""
-    return page.evaluate(
-        "() => { const c = document.getElementById('graph-canvas'); return c ? c.toDataURL() : ''; }"
-    )
+    return page.evaluate("() => { const c = document.getElementById('graph-canvas'); return c ? c.toDataURL() : ''; }")
 
 
 def _wait_for_canvas_stable(page: Any, timeout_ms: int = 8000, interval_ms: int = 120) -> None:
@@ -152,8 +150,8 @@ def _find_node_page_pos(page: Any, rgb: tuple, tolerance: int = 45) -> dict | No
                 if (counts[k] > bestCount) { bestCount = counts[k]; best = k; }
             }
             if (best < 0) return null;
-            const bx = Math.floor(best / cols) * cell;
-            const by = (best % cols) * cell;
+            const bx = (best % cols) * cell;
+            const by = Math.floor(best / cols) * cell;
             const x1 = Math.min(w, bx + cell), y1 = Math.min(h, by + cell);
             let sx = 0, sy = 0, n = 0;
             for (let y = by; y < y1; y++) {

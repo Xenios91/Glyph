@@ -27,7 +27,7 @@ This project follows a standard code of conduct. By participating, you are expec
    ```
 3. Add the upstream remote:
    ```bash
-   git remote add upstream https://github.com/original-owner/glyph.git
+   git remote add upstream https://github.com/Xenios91/Glyph.git
    ```
 
 ## Development Setup
@@ -45,8 +45,8 @@ This project follows a standard code of conduct. By participating, you are expec
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
-# Install dependencies
-pip install .[dev]
+# Install dependencies (runtime + development tools)
+pip install -r requirements-dev.txt
 
 # Install pre-commit hooks
 pre-commit install
@@ -146,8 +146,8 @@ pytest tests/ --ignore=tests/e2e -v
 # Run with coverage
 pytest tests/ --ignore=tests/e2e --cov=app --cov-report=term-missing
 
-# Run E2E tests
-pytest tests/e2e -v
+# Run E2E tests (coverage off: the e2e server runs in a subprocess)
+pytest tests/e2e -v --no-cov
 
 # Run specific test markers
 pytest -m "not slow"  # Skip slow tests
@@ -164,22 +164,45 @@ pytest -m security    # Run security tests only
 
 Example:
 ```python
+from collections.abc import Generator
+
 import pytest
+from fastapi import status
 from fastapi.testclient import TestClient
 
 
+@pytest.fixture
+def auth_client() -> Generator[TestClient, None, None]:
+    """Create a test client for the auth endpoints."""
+    from main import app
+
+    with TestClient(app) as client:
+        yield client
+
+
 @pytest.mark.auth
-async def test_login_success(test_client: TestClient) -> None:
-    # Arrange
-    response = test_client.post(
-        "/auth/token",
-        data={"username": "testuser", "password": "testpass"},
+def test_login_success(auth_client: TestClient) -> None:
+    # Arrange: register a user first
+    auth_client.post(
+        "/auth/register",
+        json={
+            "username": "testuser",
+            "email": "test@example.com",
+            "password": "test_password_123",
+        },
     )
 
-    # Act & Assert
-    assert response.status_code == 200
+    # Act
+    response = auth_client.post(
+        "/auth/token",
+        data={"username": "testuser", "password": "test_password_123"},
+    )
+
+    # Assert
+    assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert "access_token" in data
+    assert "refresh_token" in data
     assert data["token_type"] == "bearer"
 ```
 
@@ -232,5 +255,5 @@ Update `docs/API_REFERENCE.md` when adding or modifying API endpoints.
 
 ## Questions or Help?
 
-- Open an [issue](https://github.com/original-owner/glyph/issues) for bugs or feature requests.
+- Open an [issue](https://github.com/Xenios91/Glyph/issues) for bugs or feature requests.
 - Check existing issues and discussions before creating new ones.

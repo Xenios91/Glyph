@@ -29,7 +29,9 @@ def _navigate_to_binary_detail(page: Any, tab: str = None) -> None:
     # The element is hidden with the global `is-hidden` utility (display:none
     # !important), so it must be revealed by removing the class, not by an
     # inline style (which cannot override !important).
-    page.evaluate("() => { const el = document.getElementById('detail-content'); if (el) el.classList.remove('is-hidden'); }")
+    page.evaluate(
+        "() => { const el = document.getElementById('detail-content'); if (el) el.classList.remove('is-hidden'); }"
+    )
     # Optionally activate a specific tab panel
     if tab:
         page.evaluate(f"""() => {{

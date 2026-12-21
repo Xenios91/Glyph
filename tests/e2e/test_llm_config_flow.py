@@ -67,7 +67,9 @@ class TestLLMConfigFlow:
 
         # Assert: save succeeds (inline success + toast)
         expect(page.locator("#llm-success")).to_be_visible(timeout=10000)
-        expect(page.locator(".toast-success").filter(has_text="LLM settings saved successfully")).to_be_visible(timeout=10000)
+        expect(page.locator(".toast-success").filter(has_text="LLM settings saved successfully")).to_be_visible(
+            timeout=10000
+        )
 
         # Assert: the save persisted - reloading retains the values
         page.reload()

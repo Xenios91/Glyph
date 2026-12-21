@@ -35,24 +35,30 @@ class TestConfigSaveInteraction:
         save_button = page.locator("#save-config-btn")
         expect(save_button).to_be_visible()
 
-    def test_config_slider_interaction_changes_value(self, page: Any, server: Any) -> None:
-        """Test that interacting with the slider changes the displayed value."""
+    def test_config_global_settings_are_read_only(self, page: Any, server: Any) -> None:
+        """Global settings are read-only: the slider and precision input are
+        disabled in the UI, and the API rejects global updates (403
+        GLOBAL_CONFIG_READONLY). Verify the controls render disabled and the
+        displayed value mirrors the input value.
+        """
         register_and_login(page)
 
         page.goto(f"{BASE_URL}/config")
         page.wait_for_load_state("networkidle")
 
-        # Get initial value
-        initial_value = page.locator("#max-file-size-val").inner_text()
+        # The slider and its precision input are intentionally disabled:
+        # global settings can only be changed by editing config.yml.
+        slider = page.locator("#max-file-size")
+        precision_input = page.locator("#max-file-size-input")
+        expect(slider).to_be_disabled()
+        expect(precision_input).to_be_disabled()
 
-        # Change slider by filling the precision input
-        page.locator("#max-file-size-input").fill("50")
-        page.locator("#max-file-size-input").press("Enter")
-        page.wait_for_timeout(300)
-
-        # Value display should update (includes unit suffix " MB")
-        new_value = page.locator("#max-file-size-val").inner_text()
-        assert new_value == "50 MB", f"Expected value '50 MB', got {new_value}"
+        # The displayed value mirrors the (disabled) input value.
+        slider_value = slider.get_attribute("value")
+        input_value = precision_input.input_value()
+        assert input_value == slider_value, f"Slider value ({slider_value}) doesn't match input value ({input_value})"
+        label = page.locator("#max-file-size-val").inner_text()
+        assert label == f"{slider_value} MB", f"Expected value label '{slider_value} MB', got {label}"
 
 
 class TestProfileUpdateInteraction:

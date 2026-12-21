@@ -19,10 +19,13 @@ from app.services.dangerous_functions_catalog import (
 )
 from app.services.decompiled_code import (
     _dedupe_cap,
+    _extract_tokens,
+    _is_outside_string_literal,
     _normalize_code_text,
     _split_statements,
     _truncate_statement,
 )
+from app.services.scan_catalog_base import severity_counts
 from app.utils.common import format_full_function_code
 
 
@@ -84,6 +87,13 @@ _COMPILED_ENTRIES: Final[tuple[_CompiledEntry, ...]] = tuple(
     for entry in FUNCTION_LOOKUP.values()
 )
 
+# Precompiled call patterns keyed by lower-cased function name, so
+# _extract_usage_context reuses the patterns compiled above instead of
+# recompiling a regex for every call.
+_CALL_PATTERNS: Final[dict[str, re.Pattern[str]]] = {
+    compiled.entry.name.lower(): compiled.call_pattern for compiled in _COMPILED_ENTRIES
+}
+
 
 @dataclass
 class ScanReport:
@@ -112,10 +122,11 @@ class ScanReport:
 
 
 def _extract_usage_context(tokens: list[str], dangerous_function_name: str) -> list[str]:
-    """Extract lines from decompiled tokens that call the dangerous function.
+    """Extract statements from decompiled tokens that call the dangerous function.
 
-    Joins the token list into a readable string, splits into lines,
-    and returns lines that contain a call to the dangerous function.
+    Joins the token list into a readable string, splits it into
+    semicolon-delimited statement fragments, and returns the fragments
+    that contain a call to the dangerous function.
     Only matches actual function calls (name followed by '(').
 
     Args:
@@ -123,7 +134,7 @@ def _extract_usage_context(tokens: list[str], dangerous_function_name: str) -> l
         dangerous_function_name: Name of the dangerous function to search for.
 
     Returns:
-        List of code lines calling the dangerous function.
+        List of statement fragments calling the dangerous function.
 
     """
     if not tokens:
@@ -134,19 +145,16 @@ def _extract_usage_context(tokens: list[str], dangerous_function_name: str) -> l
 
     # Match actual function calls: function name followed by '(' with optional whitespace
     # Uses word boundary before the name to avoid matching partial identifiers
-    # and requires '(' after to ensure it's a call, not just a mention in a string
-    pattern = re.compile(r"\b" + re.escape(dangerous_function_name) + r"\s*\(", re.IGNORECASE)
+    # and requires '(' after to ensure it's a call, not just a mention in a string.
+    # Reuse the precompiled pattern when the name is in the catalog; compile on
+    # demand otherwise (the helper is public and may be called with any name).
+    pattern = _CALL_PATTERNS.get(dangerous_function_name.lower())
+    if pattern is None:
+        pattern = re.compile(r"\b" + re.escape(dangerous_function_name) + r"\s*\(", re.IGNORECASE)
     matching_lines: list[str] = []
 
     for stmt in statements:
         if pattern.search(stmt):
-            matching_lines.append(_truncate_statement(stmt))
-
-    # Also check for function calls with pointer/variable references
-    # e.g., if the dangerous function was assigned to a function pointer
-    for stmt in statements:
-        # Match patterns like: (*func_ptr)(args) where func_ptr might point to dangerous func
-        if "(*" in stmt and pattern.search(stmt) and stmt not in matching_lines and len(matching_lines) < 10:
             matching_lines.append(_truncate_statement(stmt))
 
     # Deduplicate (preserving order) and cap at the display limit
@@ -167,11 +175,10 @@ def scan_functions(functions: list[dict[str, Any]]) -> list[ScanResult]:
         List of ScanResult sorted by severity (Critical first).
 
     """
-    # Scan function bodies for dangerous function calls
+    # Scan function bodies for dangerous function calls. The body scanner
+    # already returns results sorted by severity, so no second sort pass is
+    # needed here.
     results = _scan_function_bodies(functions)
-
-    # Sort by severity
-    results.sort(key=lambda r: get_severity_order(r.severity))
 
     logger.info(
         "Scan complete: {} dangerous functions found across {} functions scanned",
@@ -182,33 +189,30 @@ def scan_functions(functions: list[dict[str, Any]]) -> list[ScanResult]:
     return results
 
 
-def _get_function_body_context(tokens: list[str], max_lines: int | None = None) -> list[str]:
-    """Extract function body context from decompiled tokens.
+def _match_dangerous(compiled: _CompiledEntry, code_text: str, func_name: str) -> bool:
+    """Match a dangerous function entry against a normalized function body.
 
-    Joins tokens into readable lines, limits to max_lines, and truncates
-    long lines for display purposes.
+    Skips when the containing function IS the dangerous function itself. Primary
+    match: a real call (name followed by '('). Fallback: a function-pointer
+    reference (``= name`` / ``&name``) that is not inside a quoted string.
 
     Args:
-        tokens: List of tokens from the decompiled function.
-        max_lines: Maximum number of lines to return.
+        compiled: The compiled catalog entry.
+        code_text: Whitespace-normalized decompiled code.
+        func_name: Name of the containing function.
 
     Returns:
-        List of code lines from the function body.
+        True when the dangerous function is referenced in the body.
 
     """
-    if not tokens:
-        return []
+    if func_name.lower() == compiled.entry.name.lower():
+        return False
 
-    code_text = _normalize_code_text(tokens)
-    statements = _split_statements(code_text)
+    if compiled.call_pattern.search(code_text):
+        return True
 
-    # Truncate long lines
-    lines: list[str] = [_truncate_statement(stmt) for stmt in statements]
-
-    if max_lines is not None:
-        lines = lines[:max_lines]
-
-    return lines
+    # Only count pointer matches that fall outside a quoted string.
+    return any(_is_outside_string_literal(code_text, m.start()) for m in compiled.ptr_pattern.finditer(code_text))
 
 
 def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[ScanResult]:
@@ -222,7 +226,7 @@ def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[ScanResult]:
         functions: List of function dictionaries.
 
     Returns:
-        Additional ScanResults for dangerous function calls found in bodies.
+        List of ScanResults for dangerous function calls found in bodies.
 
     """
     results: list[ScanResult] = []
@@ -232,7 +236,7 @@ def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[ScanResult]:
 
     for func_info in functions:
         func_name = func_info.get("functionName", "")
-        tokens = func_info.get("tokenList", [])
+        tokens = _extract_tokens(func_info)
         if not tokens:
             continue
         funcs_with_tokens += 1
@@ -242,31 +246,7 @@ def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[ScanResult]:
         # Check for each dangerous function in the code text
         for compiled in _COMPILED_ENTRIES:
             entry = compiled.entry
-            # Skip if the containing function IS the dangerous function itself
-            if func_name.lower() == entry.name.lower():
-                continue
-
-            found = False
-
-            # Primary: Match actual function calls - name followed by '(' with optional whitespace
-            # This avoids false positives from string literals containing the function name
-            # e.g., "The system is down" won't match system()
-            if compiled.call_pattern.search(code_text):
-                found = True
-
-            # Fallback: Check for function pointer assignments that might reference
-            # the dangerous function, e.g., "func_ptr = system" or "&system"
-            if not found and compiled.ptr_pattern.search(code_text):
-                # Only consider this a match if it looks like an assignment or address-of
-                # and NOT inside a quoted string (basic heuristic: check for nearby quotes)
-                for m in compiled.ptr_pattern.finditer(code_text):
-                    start = m.start()
-                    # Count quotes before this match to detect if inside a string
-                    preceding_text = code_text[:start]
-                    quote_count = preceding_text.count('"') - preceding_text.count('\\"')
-                    if quote_count % 2 == 0:  # Even quotes means we're outside a string
-                        found = True
-                        break
+            found = _match_dangerous(compiled, code_text, func_name)
 
             if found:
                 funcs_with_match += 1
@@ -324,18 +304,15 @@ def generate_report(
     if scan_results is None:
         scan_results = scan_functions(functions)
 
-    critical = sum(1 for r in scan_results if r.severity == "Critical")
-    high = sum(1 for r in scan_results if r.severity == "High")
-    medium = sum(1 for r in scan_results if r.severity == "Medium")
-    low = sum(1 for r in scan_results if r.severity == "Low")
+    counts = severity_counts(r.severity for r in scan_results)
 
     return ScanReport(
         model_name=model_name,
         total_functions_scanned=len(functions),
         total_found=len(scan_results),
-        critical_count=critical,
-        high_count=high,
-        medium_count=medium,
-        low_count=low,
+        critical_count=counts["Critical"],
+        high_count=counts["High"],
+        medium_count=counts["Medium"],
+        low_count=counts["Low"],
         results=scan_results,
     )

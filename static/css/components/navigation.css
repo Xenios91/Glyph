@@ -49,16 +49,6 @@
     animation: logo-glitch 10s step-end infinite;
 }
 
-@keyframes logo-glitch {
-    0%, 92%, 100% {
-        text-shadow: 0 0 10px rgba(168, 236, 236, 0.35);
-        transform: translate(0, 0);
-    }
-    93% { transform: translate(-2px, 0); text-shadow: -2px 0 var(--magenta), 2px 0 var(--cyan); }
-    94% { transform: translate(2px, 0);  text-shadow:  2px 0 var(--magenta), -2px 0 var(--cyan); }
-    95% { transform: translate(0, 0); }
-}
-
 /* ── Nav links container ────────────────────────────────────── */
 .nav-links {
     display: flex;
@@ -115,11 +105,6 @@
     opacity: 1;
     color: var(--cyan);
     animation: cursor-blink 1s step-end infinite;
-}
-
-@keyframes cursor-blink {
-    0%, 49%  { opacity: 1; }
-    50%, 100% { opacity: 0; }
 }
 
 /* ── Dropdown container ─────────────────────────────────────── */

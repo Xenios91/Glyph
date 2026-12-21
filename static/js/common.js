@@ -1,6 +1,11 @@
 /**
  * Glyph - Common JavaScript Utilities
- * Contains shared JavaScript functions used across multiple templates
+ * Contains shared JavaScript functions used across multiple templates.
+ *
+ * Namespace: All utilities are exposed under `window.Glyph.common`
+ * (see the namespace block at the end of this file). The top-level
+ * function/class declarations below remain as backward-compatible
+ * bare-identifier aliases for existing callers and the e2e suite.
  */
 'use strict';
 
@@ -251,6 +256,24 @@ function hideError(elementId) {
     if (errorDiv) {
         errorDiv.classList.add('is-hidden');
     }
+}
+
+/**
+ * Escape a string for safe insertion into HTML content.
+ *
+ * Uses the DOM to escape `&`, `<`, and `>` (the characters that can break
+ * out of HTML text nodes). This is the shared implementation for the page
+ * scripts that render user data into table cells, tooltips, and modals.
+ * Callers that need quote escaping (e.g. inside double-quoted attributes)
+ * should escape quotes as well — see the variant in `markdown.js`.
+ * @param {string} text - Text to escape.
+ * @returns {string} Escaped text.
+ */
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.appendChild(document.createTextNode(String(text)));
+    return div.innerHTML;
 }
 
 // ============================================================
@@ -1117,3 +1140,32 @@ function showConfirm(options) {
         confirmButton.focus();
     });
 }
+
+/* ── Namespace ─────────────────────────────────────────────────
+ * Expose the common utilities under window.Glyph.common. The
+ * bare-identifier globals above remain as backward-compatible
+ * aliases for existing callers and the e2e suite.
+ */
+window.Glyph = window.Glyph || {};
+window.Glyph.common = {
+    encodeParams,
+    getBaseUrl,
+    getAccessToken,
+    AuthError,
+    ApiError,
+    authenticatedFetch,
+    checkAuthStatus,
+    onDomReady,
+    addInteractiveListeners,
+    initTableHoverEffects,
+    showError,
+    hideError,
+    escapeHtml,
+    setupFieldValidation,
+    initTableDelegation,
+    SelectionManager,
+    deleteResource,
+    extractLabelValue,
+    Pagination,
+    showConfirm,
+};

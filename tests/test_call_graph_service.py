@@ -584,13 +584,7 @@ class TestGhidraSignatureRegression:
         main_func = _make_mock_function(
             "main",
             raw_code=(
-                "undefined main(void)\n"
-                "{\n"
-                "  char buf[0x20];\n"
-                '  scanf("%s", buf);\n'
-                "  vuln_func(buf);\n"
-                "  return 0;\n"
-                "}\n"
+                'undefined main(void)\n{\n  char buf[0x20];\n  scanf("%s", buf);\n  vuln_func(buf);\n  return 0;\n}\n'
             ),
         )
         vuln_func = _make_mock_function(

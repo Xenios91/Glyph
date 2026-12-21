@@ -162,11 +162,6 @@ button.cyber-btn::after {
     pointer-events: none;
 }
 
-@keyframes btn-sweep {
-    from { top: -40%; }
-    to   { top: 120%; }
-}
-
 /* ── Button group ───────────────────────────────────────────── */
 .btn-group {
     display: flex;
@@ -185,34 +180,34 @@ button.cyber-btn::after {
 
 /* ── Auth button ────────────────────────────────────────────── */
 .auth-btn {
-    font-family: var(--font-display) !important;
-    font-size: var(--text-sm) !important;
-    letter-spacing: 0.1em !important;
-    background: var(--bg) !important;
-    color: var(--yellow) !important;
-    border: 2px solid var(--yellow) !important;
-    box-shadow: 0 0 10px rgba(212, 200, 122, 0.20) !important;
-    padding: var(--btn-padding-y) var(--btn-padding-x) !important;
-    min-height: var(--btn-min-height) !important;
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    letter-spacing: 0.1em;
+    background: var(--bg);
+    color: var(--yellow);
+    border: 2px solid var(--yellow);
+    box-shadow: 0 0 10px rgba(212, 200, 122, 0.20);
+    padding: var(--btn-padding-y) var(--btn-padding-x);
+    min-height: var(--btn-min-height);
     cursor: pointer;
     position: relative;
     overflow: hidden;
     width: 100%;
     margin-top: var(--space-sm);
-    transition: all var(--duration-normal) cubic-bezier(0.4, 0, 0.2, 1) !important;
-    border-radius: 0 !important;
+    transition: all var(--duration-normal) cubic-bezier(0.4, 0, 0.2, 1);
+    border-radius: 0;
 }
 
 .auth-btn:hover {
-    background: var(--yellow) !important;
-    color: var(--bg) !important;
-    box-shadow: 0 0 18px rgba(212, 200, 122, 0.40) !important;
+    background: var(--yellow);
+    color: var(--bg);
+    box-shadow: 0 0 18px rgba(212, 200, 122, 0.40);
     transform: translate(-1px, -1px);
 }
 
 .auth-btn:active {
     transform: translate(1px, 1px);
-    box-shadow: none !important;
+    box-shadow: none;
 }
 
 .auth-btn::after {
@@ -229,32 +224,32 @@ button.cyber-btn::after {
 
 /* ── Start button ───────────────────────────────────────────── */
 .start-btn {
-    font-family: var(--font-display) !important;
-    font-size: var(--text-sm) !important;
-    letter-spacing: 0.1em !important;
-    background: var(--bg) !important;
-    color: var(--yellow) !important;
-    border: 2px solid var(--yellow) !important;
-    box-shadow: 0 0 12px rgba(212, 200, 122, 0.22) !important;
-    padding: var(--btn-padding-y) var(--btn-padding-x) !important;
-    min-height: var(--btn-min-height) !important;
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    letter-spacing: 0.1em;
+    background: var(--bg);
+    color: var(--yellow);
+    border: 2px solid var(--yellow);
+    box-shadow: 0 0 12px rgba(212, 200, 122, 0.22);
+    padding: var(--btn-padding-y) var(--btn-padding-x);
+    min-height: var(--btn-min-height);
     cursor: pointer;
     position: relative;
     overflow: hidden;
-    transition: all var(--duration-normal) cubic-bezier(0.4, 0, 0.2, 1) !important;
-    border-radius: 0 !important;
+    transition: all var(--duration-normal) cubic-bezier(0.4, 0, 0.2, 1);
+    border-radius: 0;
 }
 
 .start-btn:hover {
-    background: var(--yellow) !important;
-    color: var(--bg) !important;
-    box-shadow: 0 0 20px rgba(212, 200, 122, 0.45) !important;
+    background: var(--yellow);
+    color: var(--bg);
+    box-shadow: 0 0 20px rgba(212, 200, 122, 0.45);
     transform: translate(-2px, -2px);
 }
 
 .start-btn:active {
     transform: translate(2px, 2px);
-    box-shadow: none !important;
+    box-shadow: none;
 }
 
 .start-btn::after {
@@ -279,18 +274,25 @@ button.cyber-btn.is-loading {
     color: transparent !important;
 }
 
+/* Hide wrapped text span during loading */
+.cyber-btn.is-loading .btn-text {
+    visibility: hidden;
+}
+
 .cyber-btn.is-loading::before,
 button.cyber-btn.is-loading::before {
     content: '';
     position: absolute;
+    top: 50%;
+    left: 50%;
     width: 16px;
     height: 16px;
+    margin-left: -8px;
+    margin-top: -8px;
     border: 2px solid transparent;
     border-top-color: currentColor;
     border-radius: 50%;
     animation: spin 0.6s linear infinite;
-    /* Restore visible color for spinner */
-    border-top-color: var(--cyan);
     z-index: 1;
 }
 

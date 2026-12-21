@@ -1,8 +1,9 @@
 """Task management module for Glyph application.
 
-This module provides task execution management for training, prediction,
-and Ghidra analysis tasks. It integrates with the pluggable pipeline
-framework for processing binary analysis workflows.
+This module provides task execution management primitives for binary
+analysis workflows: a task registry (TaskManager) for tracking task
+status, ownership, and results, and an event watcher (EventWatcher) for
+monitoring executor futures and invoking completion callbacks.
 
 """
 
@@ -316,6 +317,27 @@ class TaskManager:
         """
         with cls._lock:
             return dict(cls._active_tasks)
+
+    @classmethod
+    def get_status_for_user(cls, user_id: int) -> dict[str, str]:
+        """Get the status of active jobs owned by a specific user.
+
+        Tasks with no registered owner are excluded (deny-by-default,
+        consistent with :meth:`verify_task_owner`).
+
+        Args:
+            user_id: The user ID to scope the result to.
+
+        Returns:
+            A dictionary mapping the user's task UUIDs to their statuses.
+
+        """
+        with cls._lock:
+            return {
+                job_uuid: status
+                for job_uuid, status in cls._active_tasks.items()
+                if cls._task_owners.get(job_uuid) == user_id
+            }
 
     @classmethod
     def verify_task_owner(cls, job_uuid: str, user_id: int) -> bool:

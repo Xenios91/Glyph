@@ -1,7 +1,8 @@
 """Task execution endpoints for Glyph API v1.
 
 Provides endpoints for executing analysis tasks (code reuse detection,
-ML training, ML prediction) on previously uploaded binaries.
+dangerous function scanning, ML training, ML prediction) on previously
+uploaded binaries, plus endpoints for managing similarity computations.
 """
 
 from typing import Annotated, Any
@@ -44,6 +45,11 @@ class TaskExecutionRequest(BaseModel):
         task_name: Human-readable name for this task execution.
         model_name: Required for ml_training and ml_prediction tasks.
         ml_class_type: Required for ml_training tasks.
+        confidence_cutoff: Optional 0-100 probability cutoff for ml_prediction
+            tasks. Predictions with a max probability below this value are
+            labeled "Unknown". Only meaningful for task_type == 'ml_prediction';
+            defaults to None so other task types and existing callers are
+            unaffected (PredictStep falls back to its default cutoff).
 
     """
 
@@ -52,6 +58,7 @@ class TaskExecutionRequest(BaseModel):
     task_name: str = Field(..., min_length=1, max_length=128)
     model_name: str | None = None
     ml_class_type: str | None = None
+    confidence_cutoff: float | None = Field(default=None, ge=0, le=100)
 
 
 class TaskExecutionResponse(BaseModel):
@@ -233,6 +240,7 @@ async def execute_task(
             request_values.ml_class_type,
             captured_ctx,
             current_user.id,
+            request_values.confidence_cutoff,
         )
 
     logger.info(

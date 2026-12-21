@@ -35,13 +35,13 @@ from tests.e2e.utils import BASE_URL, register_and_login
 BENIGN_BODY = "int main() { return 0; }"
 
 # Functions whose bodies trigger specific behavioral signatures.
-SYSTEM_BODY = "int run_cmd() { system(\"cmd\"); return 0; }"
-EXECVE_BODY = "int spawn() { char *args[] = {\"sh\", 0}; execve(\"/bin/sh\", args, 0); return 0; }"
-PASSWD_BODY = "char *read_pass() { return \"/etc/passwd\"; }"
+SYSTEM_BODY = 'int run_cmd() { system("cmd"); return 0; }'
+EXECVE_BODY = 'int spawn() { char *args[] = {"sh", 0}; execve("/bin/sh", args, 0); return 0; }'
+PASSWD_BODY = 'char *read_pass() { return "/etc/passwd"; }'
 VIRTALLOC_BODY = "void *alloc_mem() { return VirtualAlloc(0, 0x1000, 4, 4); }"
 XOR_BODY = "int decode(unsigned char *buf, int n) { for (int i = 0; i < n; i++) { buf[i] ^= 0x5A; } return n; }"
 THREAD_PTR_BODY = "void start_thread(void) { CreateThread_t fp = CreateThread; fp(0, 0, 0, 0); }"
-HEXSTR_BODY = "char *obf() { return \"\\x41\\x42\\x43\\x44\\x45\"; }"
+HEXSTR_BODY = 'char *obf() { return "\\x41\\x42\\x43\\x44\\x45"; }'
 
 # Binary: one function per signature (8 distinct findings).
 BINARY_FUNCTIONS: dict[str, str] = {
@@ -107,52 +107,47 @@ def _binary_name() -> str:
 # ---------------------------------------------------------------------------
 
 
-def _seed_model(data_dir: str, name: str) -> None:
-    """Insert a legacy (unowned) model row visible to every user."""
+def _seed_model(data_dir: str, name: str, user_id: int) -> None:
+    """Insert a model row owned by the test user."""
     conn = sqlite3.connect(Path(data_dir) / "models.db")
     try:
         conn.execute(
-            "INSERT INTO models (model_name, model_data, label_encoder_data) "
-            "VALUES (?, x'00', x'00')",
-            (name,),
+            "INSERT INTO models (model_name, user_id, model_data, label_encoder_data) VALUES (?, ?, x'00', x'00')",
+            (name, user_id),
         )
         conn.commit()
     finally:
         conn.close()
 
 
-def _seed_function(data_dir: str, model_name: str, function_name: str, body: str) -> None:
-    """Insert a legacy (unowned) function row with the given token body."""
+def _seed_function(data_dir: str, model_name: str, function_name: str, body: str, user_id: int) -> None:
+    """Insert a user-owned function row with the given token body."""
     conn = sqlite3.connect(Path(data_dir) / "functions.db")
     try:
         conn.execute(
-            "INSERT INTO functions (model_name, function_name, entrypoint, tokens) "
-            "VALUES (?, ?, ?, ?)",
-            (model_name, function_name, "0x401000", body),
+            "INSERT INTO functions (model_name, user_id, function_name, entrypoint, tokens) VALUES (?, ?, ?, ?, ?)",
+            (model_name, user_id, function_name, "0x401000", body),
         )
         conn.commit()
     finally:
         conn.close()
 
 
-def _seed_prediction(data_dir: str, task_name: str, model_name: str, functions: dict[str, str]) -> None:
-    """Insert a legacy (unowned) prediction whose data holds the given functions.
+def _seed_prediction(data_dir: str, task_name: str, model_name: str, functions: dict[str, str], user_id: int) -> None:
+    """Insert a user-owned prediction whose data holds the given functions.
 
     ``functions_data`` is a joblib-dumped list of plain dicts (builtins only),
     which the secure deserializer accepts.
     """
-    payload = [
-        {"functionName": fn, "lowAddress": "0x401000", "tokens": body}
-        for fn, body in functions.items()
-    ]
+    payload = [{"functionName": fn, "lowAddress": "0x401000", "tokens": body} for fn, body in functions.items()]
     buf = io.BytesIO()
     joblib.dump(payload, buf)
     conn = sqlite3.connect(Path(data_dir) / "predictions.db")
     try:
         conn.execute(
-            "INSERT INTO predictions (task_name, model_name, functions_data, function_count) "
-            "VALUES (?, ?, ?, ?)",
-            (task_name, model_name, buf.getvalue(), len(payload)),
+            "INSERT INTO predictions (task_name, model_name, user_id, functions_data, function_count) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (task_name, model_name, user_id, buf.getvalue(), len(payload)),
         )
         conn.commit()
     finally:
@@ -172,15 +167,13 @@ def _seed_binary(data_dir: str, username: str, name: str, functions: dict[str, s
     conn = sqlite3.connect(Path(data_dir) / "binaries.db")
     try:
         cur = conn.execute(
-            "INSERT INTO binaries (name, file_path, file_size, mime_type, uploaded_by) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO binaries (name, file_path, file_size, mime_type, uploaded_by) VALUES (?, ?, ?, ?, ?)",
             (name, "/tmp/bscan-seeded.bin", 100, "application/octet-stream", user_id),
         )
         binary_id = int(cur.lastrowid)
         for fn, body in functions.items():
             conn.execute(
-                "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO binary_functions (binary_id, function_name, entrypoint, raw_code) VALUES (?, ?, ?, ?)",
                 (binary_id, fn, "0x401000", body),
             )
         conn.commit()
@@ -231,29 +224,38 @@ def _delete_binary(data_dir: str, binary_id: int) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def data_dir(tmp_path_factory: pytest.TempPathFactory) -> str:
-    """A per-module data directory holding the app's SQLite databases."""
-    return str(tmp_path_factory.mktemp("bscan_data"))
+@pytest.fixture()
+def seeded(page: Any, data_dir: str) -> dict[str, Any]:
+    """Register a fresh user and seed user-owned behavioral-scan fixtures.
 
-
-@pytest.fixture(scope="module")
-def seeded(data_dir: str, page: Any) -> dict[str, Any]:
-    """Register/login once and seed all behavioral-scan fixtures."""
+    Function-scoped on purpose: each Playwright page is a fresh browser
+    context (no shared cookies), and every seeded row must be owned by
+    the test user because target access is deny-by-default. ``data_dir``
+    is the session-scoped conftest fixture (the server's real data dir).
+    """
     username = register_and_login(page)
+
+    auth = sqlite3.connect(Path(data_dir) / "auth.db")
+    try:
+        row = auth.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+    finally:
+        auth.close()
+    assert row is not None, f"Seeded user {username!r} not found in auth.db"
+    user_id = int(row[0])
+
     clean_model = _model_name()
     paged_model = _pagination_model_name()
     prediction = _prediction_name()
     binary_name = _binary_name()
 
-    _seed_model(data_dir, clean_model)
-    _seed_function(data_dir, clean_model, "benign_fn", BENIGN_BODY)
+    _seed_model(data_dir, clean_model, user_id)
+    _seed_function(data_dir, clean_model, "benign_fn", BENIGN_BODY, user_id)
 
-    _seed_model(data_dir, paged_model)
+    _seed_model(data_dir, paged_model, user_id)
     for i in range(PAGINATION_COUNT):
-        _seed_function(data_dir, paged_model, f"paged_fn_{i:02d}", SYSTEM_BODY)
+        _seed_function(data_dir, paged_model, f"paged_fn_{i:02d}", SYSTEM_BODY, user_id)
 
-    _seed_prediction(data_dir, prediction, clean_model, PREDICTION_FUNCTIONS)
+    _seed_prediction(data_dir, prediction, clean_model, PREDICTION_FUNCTIONS, user_id)
 
     binary_id = _seed_binary(data_dir, username, binary_name, BINARY_FUNCTIONS)
 
@@ -276,9 +278,13 @@ def seeded(data_dir: str, page: Any) -> dict[str, Any]:
 
 
 @pytest.fixture()
-def scan_page(page: Any) -> Any:
-    """Navigate to the behavioral scan page in a clean state."""
-    page.goto(f"{BASE_URL}/behavioral-scan", wait_until="networkidle")
+def scan_page(seeded: dict[str, Any], page: Any) -> Any:
+    """Navigate to the behavioral scan page in a clean state.
+
+    Depends on ``seeded`` (which registers and logs in the test user) so
+    the authenticated page loads instead of being redirected to login.
+    """
+    page.goto(f"{BASE_URL}/getBehavioralScan", wait_until="networkidle")
     expect(page.locator("#scan-btn")).to_be_visible()
     return page
 
@@ -301,10 +307,7 @@ def _run_scan(page: Any, expected_total: int) -> None:
     """Click scan and wait until the report with ``expected_total`` findings renders."""
     page.locator("#scan-btn").click()
     expect(page.locator("#scan-summary")).to_be_visible(timeout=30_000)
-    expect(
-        page.locator("#total-count"),
-        timeout=30_000,
-    ).to_have_text(str(expected_total))
+    expect(page.locator("#total-count")).to_have_text(str(expected_total), timeout=30_000)
 
 
 def _severity_counts(page: Any) -> dict[str, int]:
@@ -318,8 +321,12 @@ def _severity_counts(page: Any) -> dict[str, int]:
 
 
 def _finding_rows(page: Any) -> list[str]:
-    """Return the behavior names of the findings currently shown in the table."""
-    rows = page.locator("#scan-results-body tr")
+    """Return the behavior names of the findings currently shown in the table.
+
+    Only visible rows are counted: client-side pagination keeps every row in
+    the DOM and hides rows that are not on the current page.
+    """
+    rows = page.locator("#scan-results-body tr:visible")
     count = rows.count()
     names: list[str] = []
     for i in range(count):
@@ -466,25 +473,30 @@ def test_s5_pagination_many_results(scan_page: Any, seeded: dict[str, Any]) -> N
     assert counts["high"] == PAGINATION_COUNT, counts
 
     # Wait for the pagination controls to appear.
-    pagination = page.locator("#scan-results-pagination")
-    expect(pagination).to_be_visible(timeout=10_000)
+    # Pagination derives its id prefix from the selector
+    # `#scan-results-pagination` by replacing every non-alphanumeric
+    # character (including the leading `#`) with `_`, yielding
+    # `_scan_results_pagination`.
+    page_info = page.locator("#_scan_results_pagination_page-info")
+    expect(page_info).to_have_text("Showing 1\u201310 of 25")
+    # The default page size is 10, so page 1 shows 10 rows.
+    assert page.locator("#scan-results-body tr:visible").count() == 10
 
-    # Set the page size to 10 rows.
-    pagination.locator("select").select_option("10")
-
-    # Page 1 shows 10 rows.
-    expect(page.locator("#scan-results-body tr")).to_have_count(10)
-    expect(pagination).to_contain_text("Page 1 of 3")
+    page_numbers = page.locator("#_scan_results_pagination_page-numbers")
+    assert page_numbers.locator("button.page-number").count() == 3
+    expect(page_numbers.locator("button.page-number.active")).to_have_text("1")
 
     # Navigate to page 2.
-    pagination.locator('button[aria-label*="page 2"]').click()
-    expect(pagination).to_contain_text("Page 2 of 3")
-    expect(page.locator("#scan-results-body tr")).to_have_count(10)
+    page_numbers.locator("button.page-number", has_text="2").click()
+    expect(page_info).to_have_text("Showing 11\u201320 of 25")
+    assert page.locator("#scan-results-body tr:visible").count() == 10
+    expect(page_numbers.locator("button.page-number.active")).to_have_text("2")
 
     # Navigate to the last page (3), which shows the remaining 5 rows.
-    pagination.locator('button[aria-label*="page 3"]').click()
-    expect(pagination).to_contain_text("Page 3 of 3")
-    expect(page.locator("#scan-results-body tr")).to_have_count(5)
+    page_numbers.locator("button.page-number", has_text="3").click()
+    expect(page_info).to_have_text("Showing 21\u201325 of 25")
+    assert page.locator("#scan-results-body tr:visible").count() == 5
+    expect(page_numbers.locator("button.page-number.active")).to_have_text("3")
 
     # Every row on the last page is a "system" finding.
     rows = _finding_rows(page)

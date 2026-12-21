@@ -445,6 +445,213 @@ class TestAnalyze:
 
 
 # ---------------------------------------------------------------------------
+# analyze_many (batch) tests
+# ---------------------------------------------------------------------------
+
+
+class TestAnalyzeMany:
+    """Tests for the batch TaintAnalysisService.analyze_many flow."""
+
+    async def test_empty_findings_returns_empty_list(self) -> None:
+        """No findings means no work: empty list, functions never loaded."""
+        with patch(
+            "app.database.binary_repository.BinaryRepository.get_functions",
+            new_callable=AsyncMock,
+            return_value=[],
+        ) as mock_get:
+            results = await TaintAnalysisService.analyze_many(binary_id=1, findings=[])
+        assert results == []
+        mock_get.assert_not_awaited()
+
+    async def test_empty_binary_returns_empty_success_results(self) -> None:
+        """An empty binary yields a valid empty success result per finding."""
+        with patch(
+            "app.database.binary_repository.BinaryRepository.get_functions",
+            new_callable=AsyncMock,
+            return_value=[],
+        ):
+            results = await TaintAnalysisService.analyze_many(
+                binary_id=1,
+                findings=[
+                    {"function_name": "strcpy", "containing_function": "sink"},
+                    {"function_name": "gets"},
+                ],
+            )
+        assert len(results) == 2
+        for result in results:
+            assert result["status"] == "success"
+            assert result["user_impacted"] is False
+            assert result["total_tainted_callers"] == 0
+            assert result["tainted_callers"] == []
+            assert result["paths"] == []
+            assert result["error"] == ""
+        assert results[0]["sink_function"] == "sink"
+        assert results[0]["containing_function"] == "sink"
+        # Without a containing function the dangerous function is its own sink.
+        assert results[1]["sink_function"] == "gets"
+        assert results[1]["containing_function"] == "gets"
+
+    async def test_mixed_findings_preserve_order_and_report_errors(self) -> None:
+        """Results stay in input order; a missing sink is an error, not a crash."""
+        funcs = [
+            _make_func("main", raw_code="mid();"),
+            _make_func("mid", raw_code="sink();"),
+            _make_func("sink", raw_code="strcpy(b, s);"),
+        ]
+        with patch(
+            "app.database.binary_repository.BinaryRepository.get_functions",
+            new_callable=AsyncMock,
+            return_value=funcs,
+        ):
+            results = await TaintAnalysisService.analyze_many(
+                binary_id=1,
+                findings=[
+                    {"function_name": "strcpy", "containing_function": "sink"},
+                    {"function_name": "gets", "containing_function": "missing_func"},
+                ],
+            )
+        assert len(results) == 2
+        ok = results[0]
+        assert ok["sink_function"] == "sink"
+        assert ok["status"] == "success"
+        assert ok["user_impacted"] is True
+        assert ok["entry_points_reaching_sink"] == ["main"]
+        assert ok["paths"] == [["main", "mid", "sink"]]
+        err = results[1]
+        assert err["sink_function"] == "missing_func"
+        assert err["status"] == "error"
+        assert err["user_impacted"] is False
+        assert err["error"] == "Sink function 'missing_func' not found in binary 1"
+
+    async def test_result_dict_shape(self) -> None:
+        """Each result carries the full flat shape the API returns."""
+        funcs = [
+            _make_func("main", raw_code="sink();"),
+            _make_func("sink", raw_code="strcpy(b, s);"),
+        ]
+        with patch(
+            "app.database.binary_repository.BinaryRepository.get_functions",
+            new_callable=AsyncMock,
+            return_value=funcs,
+        ):
+            results = await TaintAnalysisService.analyze_many(
+                binary_id=7,
+                findings=[{"function_name": "strcpy", "containing_function": "sink"}],
+            )
+        assert set(results[0]) == {
+            "binary_id",
+            "function_name",
+            "containing_function",
+            "sink_function",
+            "status",
+            "user_impacted",
+            "total_tainted_callers",
+            "entry_points_reaching_sink",
+            "input_receivers_reaching_sink",
+            "tainted_callers",
+            "paths",
+            "error",
+        }
+        assert results[0]["binary_id"] == 7
+
+    async def test_user_impacted_true_when_entry_point_reaches_sink(self) -> None:
+        """An entry point reaching the sink sets user_impacted."""
+        funcs = [
+            _make_func("main", raw_code="sink();"),
+            _make_func("sink", raw_code="strcpy(b, s);"),
+        ]
+        with patch(
+            "app.database.binary_repository.BinaryRepository.get_functions",
+            new_callable=AsyncMock,
+            return_value=funcs,
+        ):
+            results = await TaintAnalysisService.analyze_many(
+                binary_id=1,
+                findings=[{"function_name": "strcpy", "containing_function": "sink"}],
+            )
+        assert results[0]["user_impacted"] is True
+        assert results[0]["entry_points_reaching_sink"] == ["main"]
+
+    async def test_user_impacted_true_when_only_input_receiver_reaches_sink(self) -> None:
+        """An input receiver inside a caller cycle (no entry points) still impacts."""
+        funcs = [
+            _make_func("a", raw_code="b();"),
+            _make_func("b", raw_code='a(); scanf("%s", buf); sink();'),
+            _make_func("sink", raw_code="strcpy(b, s);"),
+        ]
+        with patch(
+            "app.database.binary_repository.BinaryRepository.get_functions",
+            new_callable=AsyncMock,
+            return_value=funcs,
+        ):
+            results = await TaintAnalysisService.analyze_many(
+                binary_id=1,
+                findings=[{"function_name": "strcpy", "containing_function": "sink"}],
+            )
+        assert results[0]["entry_points_reaching_sink"] == []
+        assert results[0]["input_receivers_reaching_sink"] == ["b"]
+        assert results[0]["user_impacted"] is True
+
+    async def test_user_impacted_false_when_no_sources_reach_sink(self) -> None:
+        """Tainted callers in a cycle with no sources are not user-reachable."""
+        funcs = [
+            _make_func("a", raw_code="b();"),
+            _make_func("b", raw_code="a(); sink();"),
+            _make_func("sink", raw_code="strcpy(b, s);"),
+        ]
+        with patch(
+            "app.database.binary_repository.BinaryRepository.get_functions",
+            new_callable=AsyncMock,
+            return_value=funcs,
+        ):
+            results = await TaintAnalysisService.analyze_many(
+                binary_id=1,
+                findings=[{"function_name": "strcpy", "containing_function": "sink"}],
+            )
+        assert results[0]["status"] == "success"
+        assert results[0]["total_tainted_callers"] == 2
+        assert results[0]["entry_points_reaching_sink"] == []
+        assert results[0]["input_receivers_reaching_sink"] == []
+        assert results[0]["user_impacted"] is False
+
+    async def test_shared_sink_computed_once(self) -> None:
+        """Findings sharing a sink reuse one traversal (per-sink cache)."""
+        funcs = [
+            _make_func("main", raw_code="sink();"),
+            _make_func("sink", raw_code="strcpy(b, s);"),
+        ]
+        with (
+            patch(
+                "app.database.binary_repository.BinaryRepository.get_functions",
+                new_callable=AsyncMock,
+                return_value=funcs,
+            ),
+            patch.object(
+                TaintAnalysisService,
+                "_sink_report_fields",
+                return_value={
+                    "total_tainted_callers": 1,
+                    "entry_points_reaching_sink": ["main"],
+                    "input_receivers_reaching_sink": [],
+                    "tainted_callers": [],
+                    "paths": [["main", "sink"]],
+                },
+            ) as mock_fields,
+        ):
+            results = await TaintAnalysisService.analyze_many(
+                binary_id=1,
+                findings=[
+                    {"function_name": "strcpy", "containing_function": "sink"},
+                    {"function_name": "strcat", "containing_function": "sink"},
+                ],
+            )
+        assert mock_fields.call_count == 1
+        assert [r["sink_function"] for r in results] == ["sink", "sink"]
+        assert all(r["user_impacted"] is True for r in results)
+        assert all(r["paths"] == [["main", "sink"]] for r in results)
+
+
+# ---------------------------------------------------------------------------
 # Regression tests: realistic Ghidra raw_code (signature line + body)
 # ---------------------------------------------------------------------------
 # Real Ghidra raw_code (from getPlainC()) includes each function's own

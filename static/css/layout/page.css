@@ -25,22 +25,27 @@
     min-height: 100vh;
 }
 
+/* ── Blue background wrapper (canonical no-op; pages add padding) ── */
+.blue-bg {
+    background: transparent;
+}
+
 /* ── Page header ────────────────────────────────────────────── */
 .page-header {
+    text-align: center;
+    margin: var(--space-xl) var(--space-md);
     padding: var(--space-lg) 0;
-    margin-bottom: var(--space-xl);
     border-bottom: 2px solid var(--cyan-dim);
 }
 
-.page-header h2 {
+.page-header .title {
     font-family: var(--font-display);
-    font-size: var(--text-lg);
+    font-size: var(--text-xl);
     color: var(--cyan);
-    letter-spacing: 0.08em;
     margin-bottom: var(--space-sm);
 }
 
-.page-header p {
+.page-header .subtitle {
     font-family: var(--font-body);
     font-size: var(--text-sm);
     color: var(--text-dim);

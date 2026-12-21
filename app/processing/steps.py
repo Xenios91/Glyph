@@ -19,11 +19,15 @@ from numpy.typing import NDArray
 from sklearn.pipeline import Pipeline as SklearnPipeline
 
 from app.config.ml_pipeline import MLTask
-from app.config.settings import get_settings
 from app.database.model_repository import ModelRepository
 from app.processing.pipeline import PipelineContext, PipelineStep
 from app.utils.common import binary_function_to_dict
 from app.utils.secure_deserializer import secure_dump
+
+# Default confidence cutoff (0-100) applied when a prediction request does not
+# supply a per-prediction cutoff via the pipeline context. Preserves the
+# previous global-config default now that the setting is per-request.
+DEFAULT_CONFIDENCE_CUTOFF = 50.0
 
 _VARIABLE_PATTERNS = [
     r"^var\d+$",
@@ -474,8 +478,12 @@ class PredictStep(PipelineStep):
             prediction_probability = prediction_probability * 100
             predicted_labels = label_encoder.inverse_transform(predictions)
 
-            settings = get_settings()
-            threshold = settings.prediction_probability_threshold
+            # Use the per-prediction cutoff from the context when provided;
+            # otherwise fall back to the default (legacy /predictions/predict
+            # path sets no context value).
+            threshold = context.get("confidence_cutoff")
+            if threshold is None:
+                threshold = DEFAULT_CONFIDENCE_CUTOFF
 
             # Validate that prediction_probability shape matches tokens.
             if len(prediction_probability) != len(tokens):
@@ -571,8 +579,8 @@ class SaveRawFunctionsStep(PipelineStep):
 class LoadBinaryFunctionsStep(PipelineStep):
     """Load raw functions from the BinaryFunction table for a given binary.
 
-    Used at the start of task pipelines (ML Training, ML Prediction,
-    Code Reuse) to load stored raw functions instead of re-decompiling.
+    Used at the start of the ML training and ML prediction task pipelines
+    to load stored raw functions instead of re-decompiling.
     """
 
     def get_name(self) -> str:

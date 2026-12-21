@@ -206,11 +206,6 @@
     animation: cursor-blink 1s step-end infinite;
 }
 
-@keyframes cursor-blink {
-    0%, 49% { opacity: 1; }
-    50%, 100% { opacity: 0; }
-}
-
 .profile-tab:focus-visible {
     outline: 2px solid var(--cyan);
     outline-offset: 2px;
@@ -270,10 +265,6 @@
 }
 
 /* ── Form Groups ───────────────────────────────────────────── */
-.form-group {
-    margin-bottom: var(--space-lg);
-}
-
 .form-group:last-child {
     margin-bottom: 0;
 }
@@ -316,14 +307,6 @@
 
 .form-group input:hover {
     border-color: var(--cyan);
-}
-
-.field-hint {
-    display: block;
-    margin-top: var(--space-sm);
-    font-family: var(--font-body);
-    font-size: var(--text-xs);
-    color: var(--text-dim);
 }
 
 /* ── Error & Success Messages ──────────────────────────────── */
@@ -548,14 +531,6 @@
     font-size: var(--text-xs);
 }
 
-.cyber-checkbox {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--cyan);
-    cursor: pointer;
-    flex-shrink: 0;
-}
-
 /* ── Modal Overlay ─────────────────────────────────────────── */
 .modal-overlay {
     display: none;
@@ -624,22 +599,6 @@
 }
 
 /* ── LLM Settings ──────────────────────────────────────────── */
-.config-setting-label {
-    font-family: var(--font-display);
-    font-size: var(--text-sm);
-    color: var(--text-primary);
-    margin: 0;
-    letter-spacing: 0.05em;
-}
-
-.config-setting-description {
-    font-family: var(--font-body);
-    font-size: var(--text-xs);
-    color: var(--text-dim);
-    margin: 0;
-    line-height: var(--leading-normal);
-}
-
 .llm-fields {
     display: grid;
     grid-template-columns: repeat(2, 1fr);

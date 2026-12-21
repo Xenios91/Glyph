@@ -134,9 +134,10 @@ class LLMUserConfigRepository:
 async def resolve_user_llm_config(user_id: int) -> LLMConfig:
     """Resolve the effective LLM configuration for a user.
 
-    The user's stored row (if any) takes precedence over the global defaults
-    from config.yml, field by field. When the user has no stored row, the
-    global configuration is returned unchanged.
+    The user's stored row (if any) fully replaces the global defaults from
+    config.yml: when a row exists, every field is read from it (with no
+    per-field fallback to the global values). When the user has no stored row,
+    the global configuration is returned unchanged.
 
     Args:
         user_id: The user's primary key.

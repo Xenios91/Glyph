@@ -103,6 +103,10 @@ class TestCreatePredictionPage:
         # Check task name input
         expect(page.locator("#task-name")).to_be_visible()
 
+        # Check confidence cutoff slider and precision input
+        expect(page.locator("#confidence-cutoff")).to_be_visible()
+        expect(page.locator("#confidence-cutoff-input")).to_be_visible()
+
         # Check submit button
         expect(page.locator("#create-prediction-btn")).to_be_visible()
         expect(page.locator("#create-prediction-btn")).to_contain_text("RUN PREDICTION")

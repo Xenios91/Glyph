@@ -62,9 +62,7 @@ class TestSelfRecursiveSink:
         graph = _build_graph(funcs)
         depths = TaintAnalysisService._backward_reachable(graph, "sink", MAX_DEPTH)
         # Correct behavior: only `main` reaches the sink; the sink is excluded.
-        assert "sink" not in depths, (
-            f"BUG: self-recursive sink is included in its own reachability map: {depths}"
-        )
+        assert "sink" not in depths, f"BUG: self-recursive sink is included in its own reachability map: {depths}"
         assert depths == {"main": 1}, f"BUG: expected only main at depth 1, got {depths}"
 
     async def test_analyze_does_not_count_self_recursive_sink(self) -> None:
@@ -85,12 +83,9 @@ class TestSelfRecursiveSink:
             )
         caller_names = {c["function_name"] for c in report.tainted_callers}
         # Correct behavior: only `main` is a tainted caller of the sink.
-        assert "sink" not in caller_names, (
-            f"BUG: sink is listed as its own tainted caller: {sorted(caller_names)}"
-        )
+        assert "sink" not in caller_names, f"BUG: sink is listed as its own tainted caller: {sorted(caller_names)}"
         assert report.total_tainted_callers == 1, (
-            f"BUG: total_tainted_callers inflated by the sink's self-call: "
-            f"{report.total_tainted_callers} (expected 1)"
+            f"BUG: total_tainted_callers inflated by the sink's self-call: {report.total_tainted_callers} (expected 1)"
         )
 
 
@@ -113,8 +108,7 @@ class TestInputReceiverNameFalsePositive:
         graph = _build_graph(funcs)
         receivers = TaintAnalysisService.detect_input_receivers(graph, funcs)
         assert receivers == set(), (
-            f"BUG: function merely NAMED 'read' was falsely flagged as an input "
-            f"receiver: {receivers}"
+            f"BUG: function merely NAMED 'read' was falsely flagged as an input receiver: {receivers}"
         )
 
     def test_real_input_call_still_detected(self) -> None:

@@ -12,6 +12,20 @@ from playwright.sync_api import expect
 
 from tests.e2e.utils import BASE_URL, register_and_login
 
+# Minimal valid ELF64 header (64 bytes). A bare "\x7fELF" + zero bytes is
+# detected by libmagic as text/plain and rejected by the upload service's
+# MIME check; this header is detected as application/x-executable.
+_SAMPLE_ELF = (
+    b"\x7fELF\x02\x01\x01\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x02\x00\x3e\x00\x01\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    b"\x00\x00\x00\x00\x40\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+)
+
 
 class TestUploadFormValidation:
     """Tests for upload form validation."""
@@ -161,8 +175,7 @@ class TestUploadInlineErrors:
 
         # A valid file clears the error state; the upload then starts.
         page.locator("#upload-binary").set_input_files(
-            {"name": "sample.bin", "mimeType": "application/octet-stream",
-             "buffer": b"\x7fELF" + b"\x00" * 64}
+            {"name": "sample.bin", "mimeType": "application/octet-stream", "buffer": _SAMPLE_ELF}
         )
 
         drop_zone = page.locator("#drop-zone")
@@ -185,8 +198,7 @@ class TestUploadUnloadGuard:
         page.route("**/api/v1/binaries/uploadBinary", lambda route: None)
 
         page.locator("#upload-binary").set_input_files(
-            {"name": "slow.bin", "mimeType": "application/octet-stream",
-             "buffer": b"\x7fELF" + b"\x00" * 64}
+            {"name": "slow.bin", "mimeType": "application/octet-stream", "buffer": b"\x7fELF" + b"\x00" * 64}
         )
         page.wait_for_selector("#upload-progress", state="visible")
 

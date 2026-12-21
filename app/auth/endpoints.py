@@ -1,5 +1,6 @@
 """Authentication endpoints for Glyph."""
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -7,6 +8,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import exc
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.credential_verification import REASON_ACCOUNT_DISABLED, LoginBlockedError, verify_login
 from app.auth.dependencies import get_current_active_user, get_db, get_jwt_handler
 from app.auth.jwt_handler import DecodeError, InvalidTokenError, JWTHandler
 from app.auth.schemas import (
@@ -21,12 +23,8 @@ from app.auth.schemas import (
     UserUpdate,
 )
 from app.auth.security_logger import (
-    is_blocked,
     log_api_key_created,
     log_api_key_deleted,
-    log_login_attempt,
-    log_login_failure,
-    log_login_success,
     log_logout,
     log_password_change,
     log_suspicious_activity,
@@ -42,7 +40,7 @@ from app.core.rate_limiter import (
     limiter,
 )
 from app.database.models import User
-from app.database.repository import APIKeyRepository, UserRepository
+from app.database.repository import APIKeyRepository, RefreshTokenRepository, UserRepository
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -125,39 +123,34 @@ async def login(
     ip_address = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
 
-    if is_blocked(form_data.username, ip_address):
-        log_suspicious_activity(
-            user_id=None,
-            activity_type="login_blocked",
-            details={"username": form_data.username, "reason": "Excessive failures"},
+    try:
+        outcome = await verify_login(
+            db,
+            form_data.username,
+            form_data.password,
             ip_address=ip_address,
+            user_agent=user_agent,
         )
+    except LoginBlockedError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many failed login attempts. Please try again later.",
-        )
+            detail=str(exc),
+        ) from exc
 
-    log_login_attempt(username=form_data.username, ip_address=ip_address, user_agent=user_agent)
-
-    user_repo = UserRepository(db)
-    user = await user_repo.verify_credentials(form_data.username, form_data.password)
-
-    if not user:
-        log_login_failure(username=form_data.username, reason="Invalid credentials", ip_address=ip_address)
+    user = outcome.user
+    if user is None:
+        if outcome.reason == REASON_ACCOUNT_DISABLED:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=outcome.error or "Login failed")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail=outcome.error or "Login failed",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if not user.is_active:
-        log_login_failure(username=form_data.username, reason="Account disabled", ip_address=ip_address)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is disabled")
-
     access_token = jwt_handler.create_access_token(str(user.id))
-    refresh_token = jwt_handler.create_refresh_token(str(user.id))
-
-    log_login_success(user_id=user.id, username=user.username, ip_address=ip_address)
+    refresh_jti = uuid.uuid4().hex
+    refresh_token = jwt_handler.create_refresh_token(str(user.id), extra_claims={"jti": refresh_jti})
+    await RefreshTokenRepository(db).set_current(user.id, refresh_jti)
 
     settings = get_settings()
     response = Response(
@@ -243,8 +236,27 @@ async def refresh_token(
         )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
 
+    refresh_repo = RefreshTokenRepository(db)
+    presented_jti = payload.get("jti")
+    if not isinstance(presented_jti, str) or not await refresh_repo.is_valid(user.id, presented_jti):
+        # Unknown or revoked token: revoke any stored token for this user so
+        # the presented token cannot be replayed, then reject the refresh.
+        await refresh_repo.revoke(user.id)
+        log_suspicious_activity(
+            user_id=user.id,
+            activity_type="refresh_token_revoked",
+            details={"reason": "Presented refresh token is not the user's current token"},
+            ip_address=ip_address,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has been revoked",
+        )
+
     new_access_token = jwt_handler.create_access_token(str(user.id))
-    new_refresh_token = jwt_handler.create_refresh_token(str(user.id))
+    new_refresh_jti = uuid.uuid4().hex
+    new_refresh_token = jwt_handler.create_refresh_token(str(user.id), extra_claims={"jti": new_refresh_jti})
+    await refresh_repo.set_current(user.id, new_refresh_jti)
 
     log_token_refresh(user_id=user.id, token_type="access_and_refresh", ip_address=ip_address)
 
@@ -282,11 +294,16 @@ async def refresh_token(
 
 @router.get("/logout")
 @router.post("/logout")
-async def logout(request: Request, current_user: Annotated[User, Depends(get_current_active_user)]) -> Response:
-    """Logout user by clearing cookies.
+async def logout(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_active_user)],
+) -> Response:
+    """Logout user by clearing cookies and revoking the current refresh token.
 
     Args:
         request: FastAPI request object
+        db: Database session
         current_user: Current authenticated user
 
     Returns:
@@ -295,6 +312,7 @@ async def logout(request: Request, current_user: Annotated[User, Depends(get_cur
     """
     ip_address = request.client.host if request.client else None
     log_logout(user_id=current_user.id, username=current_user.username, ip_address=ip_address)
+    await RefreshTokenRepository(db).revoke(current_user.id)
 
     from app.api.types import ACCEPT_TYPE
 
@@ -365,6 +383,7 @@ async def change_password(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
 
     await user_repo.change_password(current_user.id, password_data.new_password)
+    await RefreshTokenRepository(db).revoke(current_user.id)
 
     log_password_change(user_id=current_user.id, username=current_user.username, ip_address=ip_address)
 

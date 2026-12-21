@@ -6,6 +6,7 @@ user authentication.
 """
 
 import types
+import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app._version as _version
 from app.api.types import ACCEPT_TYPE
+from app.auth.credential_verification import LoginBlockedError, verify_login
 from app.auth.dependencies import (
     assert_owned,
     can_access,
@@ -32,11 +34,15 @@ from app.database.llm_user_config_repository import resolve_user_llm_config
 from app.database.model_repository import ModelRepository
 from app.database.models import User
 from app.database.prediction_repository import PredictionRepository
-from app.database.repository import UserRepository
+from app.database.repository import RefreshTokenRepository, UserRepository
 from app.processing.task_management import TaskManager
 from app.services.prediction_service import PredictionService
 from app.templates import templates
-from app.utils.common import build_prediction_details_response, format_code
+from app.utils.common import (
+    MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER,
+    build_prediction_details_response,
+    format_code,
+)
 
 router = APIRouter()
 
@@ -97,7 +103,10 @@ async def get_list_models(
     if ACCEPT_TYPE not in accept:
         return {"models": models}
 
-    models_status: dict[str, str] = TaskManager.get_all_status()
+    # Owner-scoped: only this user's active tasks are exposed. The previous
+    # call to TaskManager.get_all_status() leaked every other user's active
+    # task UUIDs and statuses to any authenticated user.
+    models_status: dict[str, str] = TaskManager.get_status_for_user(current_user.id)
     for model in models:
         models_status[model] = "complete"
 
@@ -279,7 +288,6 @@ async def get_prediction_details(
     task_name = task_name.strip()
 
     try:
-        model_info = await FunctionRepository.get(model_name, func_name)
         prediction_data, prediction_tokens = await PredictionService.get_prediction_function_details(
             task_name,
             model_name,
@@ -287,23 +295,33 @@ async def get_prediction_details(
             current_user.id,
         )
 
-        if not model_info:
-            raise HTTPException(status_code=404, detail="Function not found in model")
         if not prediction_data:
             raise HTTPException(status_code=404, detail="Prediction not found")
 
-        # Ownership: both the model function and the prediction must be accessible.
-        assert_owned(model_info, current_user, "function")
+        # The functions DB is keyed by the *training* binary's function names,
+        # while the URL carries the *predicted* binary's function name. The
+        # prediction row stores the model's predicted label (a training-binary
+        # function name) under "prediction" — use it to locate the original
+        # function so both binaries can be shown side by side. Fall back to
+        # the URL name when the label is absent (e.g. legacy/seeded data).
+        original_name = prediction_data.get("prediction") or func_name
+        model_info = await FunctionRepository.get(model_name, original_name) if original_name else None
+
+        if model_info is not None:
+            assert_owned(model_info, current_user, "function")
+            model_tokens = format_code(getattr(model_info, "tokens", ""))
+        else:
+            model_tokens = MODEL_FUNCTION_NOT_FOUND_PLACEHOLDER
         pred_owner_id = await PredictionRepository.get_owner(task_name, model_name, current_user.id)
         assert_owned(types.SimpleNamespace(user_id=pred_owner_id), current_user, "prediction")
-
-        model_tokens = format_code(getattr(model_info, "tokens", ""))
 
     except HTTPException:
         raise
     except (TypeError, IndexError, KeyError) as exc:
         logger.exception("Failed to retrieve prediction details")
         raise HTTPException(status_code=400, detail="Could not retrieve details") from exc
+
+    confidence = prediction_data.get("confidence") if prediction_data else None
 
     accept = request.headers.get("Accept", "")
     if ACCEPT_TYPE in accept:
@@ -317,11 +335,14 @@ async def get_prediction_details(
                 "function_name": func_name,
                 "model_tokens": model_tokens,
                 "prediction_tokens": prediction_tokens,
+                "confidence": confidence,
                 "user": current_user,
             },
         )
 
-    return build_prediction_details_response(task_name, model_name, func_name, model_tokens, prediction_tokens)
+    return build_prediction_details_response(
+        task_name, model_name, func_name, model_tokens, prediction_tokens, confidence
+    )
 
 
 @router.get("/getPrediction", response_model=None)
@@ -416,25 +437,36 @@ async def login_submit(
     username = str(body.get("username", ""))
     password = str(body.get("password", ""))
 
-    user_repo = UserRepository(db)
-    user = await user_repo.verify_credentials(username, password)
+    ip_address = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent")
 
-    if not user:
+    try:
+        outcome = await verify_login(
+            db,
+            username,
+            password,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+    except LoginBlockedError as exc:
         return templates.TemplateResponse(
             request,
             "login.html",
-            {"title": "Glyph - Login", "user": None, "login_error": "Incorrect username or password"},
+            {"title": "Glyph - Login", "user": None, "login_error": str(exc)},
         )
 
-    if not user.is_active:
+    user = outcome.user
+    if user is None:
         return templates.TemplateResponse(
             request,
             "login.html",
-            {"title": "Glyph - Login", "user": None, "login_error": "User account is disabled"},
+            {"title": "Glyph - Login", "user": None, "login_error": outcome.error or "Login failed"},
         )
 
     access_token = jwt_handler.create_access_token(str(user.id))
-    refresh_token = jwt_handler.create_refresh_token(str(user.id))
+    refresh_jti = uuid.uuid4().hex
+    refresh_token = jwt_handler.create_refresh_token(str(user.id), extra_claims={"jti": refresh_jti})
+    await RefreshTokenRepository(db).set_current(user.id, refresh_jti)
 
     settings = get_settings()
     response = RedirectResponse(url="/", status_code=303)
@@ -608,28 +640,6 @@ async def binary_detail_page(
         {
             "title": "Glyph - Binary Details",
             "binary_id": binary_id,
-            "user": current_user,
-        },
-    )
-
-
-@router.get("/run-task")
-async def run_task_page(
-    request: Request,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    binary_id: Annotated[int, Query()],
-    binary_name: Annotated[str, Query()],
-) -> HTMLResponse:
-    """Loads the task execution page for a given binary."""
-    models: list[str] = sorted(await ModelRepository.get_models_list_for_user(current_user.id))
-    return templates.TemplateResponse(
-        request,
-        "run_task.html",
-        {
-            "title": "Glyph - Run Task",
-            "binary_id": binary_id,
-            "binary_name": binary_name,
-            "models": models,
             "user": current_user,
         },
     )

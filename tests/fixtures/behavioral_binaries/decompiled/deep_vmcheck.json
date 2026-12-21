@@ -1,0 +1,10 @@
+[
+  {"functionName": "main", "lowAddress": "0x401000",
+   "tokenList": ["int", "main()", "{", "env_probe();", "return", "0;", "}"]},
+  {"functionName": "env_probe", "lowAddress": "0x401030",
+   "tokenList": ["void", "env_probe()", "{", "vm_detect();", "}"]},
+  {"functionName": "vm_detect", "lowAddress": "0x401060",
+   "tokenList": ["void", "vm_detect()", "{", "check_vendor();", "}"]},
+  {"functionName": "check_vendor", "lowAddress": "0x401090",
+   "tokenList": ["int", "check_vendor()", "{", "if", "(strstr(env,", "\"VMware\")", "!=", "NULL)", "return", "1;", "return", "0;", "}"]}
+]

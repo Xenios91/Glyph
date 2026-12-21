@@ -1,0 +1,20 @@
+{# Breadcrumb Component — accessible breadcrumb trail (R7).
+# Usage:
+#   {% include 'components/breadcrumb.html' %}
+# Expects `crumbs`: a list of dicts. Every item except the last is a link:
+#   {'label': 'LIBRARY', 'href': '/binary-library'}
+# The last item is the current page, rendered with aria-current="page" and a
+# single <span> (no <a>):
+#   {'label': 'BINARY', 'id': 'breadcrumb-binary-name'}   (id is optional)
+#}
+<nav aria-label="Breadcrumb" class="breadcrumb">
+    <ol class="breadcrumb-list">
+        {%- for item in crumbs %}
+        {%- if loop.last %}
+        <li class="breadcrumb-item" aria-current="page"><span{% if item.id is defined and item.id %} id="{{ item.id }}"{% endif %}>{{ item.label }}</span></li>
+        {%- else %}
+        <li class="breadcrumb-item"><a href="{{ item.href }}">{{ item.label }}</a></li>
+        {%- endif %}
+        {%- endfor %}
+    </ol>
+</nav>
