@@ -313,7 +313,7 @@ The two scanners are complementary: the dangerous-function scan surfaces specifi
 - **Report Repository**: [`app/database/behavioral_scan_report_repository.py`](../app/database/behavioral_scan_report_repository.py)
 - **UI**: [`templates/get_behavioral_scan.html`](../templates/get_behavioral_scan.html), [`static/js/behavioral_scan.js`](../static/js/behavioral_scan.js), [`static/css/behavioral_scan_style.css`](../static/css/behavioral_scan_style.css)
 - **Key Classes / Functions**:
-  - [`BehavioralSignatureEntry`](../app/services/behavioral_signatures_catalog.py:31) — A single catalog signature
+  - [`BehavioralSignatureEntry`](../app/services/behavioral_signatures_catalog.py:36) — A single catalog signature
   - [`BehavioralScanResult`](../app/services/behavioral_scanner.py) — Individual finding
   - [`BehavioralScanReport`](../app/services/behavioral_scanner.py) — Aggregated report
   - [`scan_functions()`](../app/services/behavioral_scanner.py) — Core scanning function

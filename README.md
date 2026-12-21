@@ -17,7 +17,7 @@ All capabilities are available through a modern web UI and a fully authenticated
 
 ### Features
 
-- Behavioral scanning: detect malware-associated behaviors (anti-debugging, anti-sandbox/anti-VM, process injection, credential harvesting, network C2, persistence, obfuscation/anti-analysis) against a curated signature catalog, with per-finding evidence from decompiled code
+- Behavioral scanning: detect malware-associated behaviors (anti-debugging, anti-sandbox/anti-VM, process injection, credential harvesting, network C2, persistence, command execution, obfuscation/anti-analysis) against a curated signature catalog, with per-finding evidence from decompiled code
 - Taint analysis for dangerous function findings: call-graph-based reachability showing which functions (especially entry points) can reach a dangerous call site
 - SSRF protection for user-configured LLM endpoints: outbound requests are resolved and validated against internal/reserved address ranges, with DNS-rebinding mitigation
 - Per-user LLM API keys are stored encrypted at rest (Fernet)
@@ -191,7 +191,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 ### 7. Access the Application
 
 - **Web UI**: Open [http://localhost:8000](http://localhost:8000) in your browser.
-- **API Documentation**: Open [http://localhost:8000/docs](http://localhost:8000/docs) to view the interactive Swagger UI.
+- **API Documentation**: Open [http://localhost:8000/docs](http://localhost:8000/docs) to view the interactive Swagger UI (note: the OpenAPI/Swagger endpoints are disabled when `GLYPH_ENV=production`).
 - **Health Checks**: Open [http://localhost:8000/health](http://localhost:8000/health) for the liveness probe, or [http://localhost:8000/ready](http://localhost:8000/ready) for the readiness probe (useful for Kubernetes and other orchestrators).
 
 ## About

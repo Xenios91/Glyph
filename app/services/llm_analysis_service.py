@@ -507,7 +507,7 @@ async def stream_findings(
     """Analyze findings, yielding each result as soon as it completes.
 
     Unlike :func:`analyze_findings` (which waits for the whole batch and
-    returns results in input order), this coroutine yields ``(index,
+    returns results in input order), this async generator yields ``(index,
     analysis)`` pairs in *completion* order so callers can forward results
     incrementally. In-flight requests are still bounded by
     ``llm.max_concurrent``.

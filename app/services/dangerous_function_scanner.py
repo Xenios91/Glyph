@@ -18,7 +18,6 @@ from app.services.dangerous_functions_catalog import (
     get_severity_order,
 )
 from app.services.decompiled_code import (
-    MAX_EVIDENCE_STATEMENTS,
     _dedupe_cap,
     _extract_tokens,
     _is_outside_string_literal,
@@ -123,10 +122,11 @@ class ScanReport:
 
 
 def _extract_usage_context(tokens: list[str], dangerous_function_name: str) -> list[str]:
-    """Extract lines from decompiled tokens that call the dangerous function.
+    """Extract statements from decompiled tokens that call the dangerous function.
 
-    Joins the token list into a readable string, splits into lines,
-    and returns lines that contain a call to the dangerous function.
+    Joins the token list into a readable string, splits it into
+    semicolon-delimited statement fragments, and returns the fragments
+    that contain a call to the dangerous function.
     Only matches actual function calls (name followed by '(').
 
     Args:
@@ -134,7 +134,7 @@ def _extract_usage_context(tokens: list[str], dangerous_function_name: str) -> l
         dangerous_function_name: Name of the dangerous function to search for.
 
     Returns:
-        List of code lines calling the dangerous function.
+        List of statement fragments calling the dangerous function.
 
     """
     if not tokens:
@@ -155,18 +155,6 @@ def _extract_usage_context(tokens: list[str], dangerous_function_name: str) -> l
 
     for stmt in statements:
         if pattern.search(stmt):
-            matching_lines.append(_truncate_statement(stmt))
-
-    # Also check for function calls with pointer/variable references
-    # e.g., if the dangerous function was assigned to a function pointer
-    for stmt in statements:
-        # Match patterns like: (*func_ptr)(args) where func_ptr might point to dangerous func
-        if (
-            "(*" in stmt
-            and pattern.search(stmt)
-            and stmt not in matching_lines
-            and len(matching_lines) < MAX_EVIDENCE_STATEMENTS
-        ):
             matching_lines.append(_truncate_statement(stmt))
 
     # Deduplicate (preserving order) and cap at the display limit
@@ -199,35 +187,6 @@ def scan_functions(functions: list[dict[str, Any]]) -> list[ScanResult]:
     )
 
     return results
-
-
-def _get_function_body_context(tokens: list[str], max_lines: int | None = None) -> list[str]:
-    """Extract function body context from decompiled tokens.
-
-    Joins tokens into readable lines, limits to max_lines, and truncates
-    long lines for display purposes.
-
-    Args:
-        tokens: List of tokens from the decompiled function.
-        max_lines: Maximum number of lines to return.
-
-    Returns:
-        List of code lines from the function body.
-
-    """
-    if not tokens:
-        return []
-
-    code_text = _normalize_code_text(tokens)
-    statements = _split_statements(code_text)
-
-    # Truncate long lines
-    lines: list[str] = [_truncate_statement(stmt) for stmt in statements]
-
-    if max_lines is not None:
-        lines = lines[:max_lines]
-
-    return lines
 
 
 def _match_dangerous(compiled: _CompiledEntry, code_text: str, func_name: str) -> bool:
@@ -267,7 +226,7 @@ def _scan_function_bodies(functions: list[dict[str, Any]]) -> list[ScanResult]:
         functions: List of function dictionaries.
 
     Returns:
-        Additional ScanResults for dangerous function calls found in bodies.
+        List of ScanResults for dangerous function calls found in bodies.
 
     """
     results: list[ScanResult] = []

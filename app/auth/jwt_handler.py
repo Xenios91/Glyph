@@ -172,8 +172,8 @@ class JWTHandler:
             Decoded token payload as a dictionary.
 
         Raises:
-            InvalidTokenError: If the token is invalid or expired.
-            DecodeError: If the token cannot be decoded.
+            InvalidTokenError: If the token is invalid, expired, or cannot be decoded.
+            BadSignatureError: If the token's signature is invalid.
 
         """
         try:

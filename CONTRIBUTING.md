@@ -164,22 +164,45 @@ pytest -m security    # Run security tests only
 
 Example:
 ```python
+from collections.abc import Generator
+
 import pytest
+from fastapi import status
 from fastapi.testclient import TestClient
 
 
+@pytest.fixture
+def auth_client() -> Generator[TestClient, None, None]:
+    """Create a test client for the auth endpoints."""
+    from main import app
+
+    with TestClient(app) as client:
+        yield client
+
+
 @pytest.mark.auth
-async def test_login_success(test_client: TestClient) -> None:
-    # Arrange
-    response = test_client.post(
-        "/auth/token",
-        data={"username": "testuser", "password": "testpass"},
+def test_login_success(auth_client: TestClient) -> None:
+    # Arrange: register a user first
+    auth_client.post(
+        "/auth/register",
+        json={
+            "username": "testuser",
+            "email": "test@example.com",
+            "password": "test_password_123",
+        },
     )
 
-    # Act & Assert
-    assert response.status_code == 200
+    # Act
+    response = auth_client.post(
+        "/auth/token",
+        data={"username": "testuser", "password": "test_password_123"},
+    )
+
+    # Assert
+    assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert "access_token" in data
+    assert "refresh_token" in data
     assert data["token_type"] == "bearer"
 ```
 

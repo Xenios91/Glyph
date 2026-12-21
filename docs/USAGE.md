@@ -248,6 +248,8 @@ All API endpoints are prefixed with `/api/v1/` and require authentication unless
 
 The interactive API documentation (Swagger UI) is available at `http://localhost:8000/docs`.
 
+> **Note:** The OpenAPI/Swagger endpoints (`/docs`, `/redoc`, `/openapi.json`) are disabled when `GLYPH_ENV=production`.
+
 ### Authentication Endpoints
 
 | Method | Endpoint | Description |
@@ -317,10 +319,11 @@ Queues an analysis task on a previously uploaded binary. The task runs in the ba
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `binary_id` | int | Yes | Database id of the uploaded binary |
-| `task_type` | string | Yes | One of: `ml_training`, `ml_prediction`, `code_reuse`, `dangerous_functions`, `similarity_computation` |
+| `task_type` | string | Yes | One of: `ml_training`, `ml_prediction`, `code_reuse`, `dangerous_functions` (similarity computation uses the dedicated `POST /api/v1/tasks/similarity-computation` endpoint) |
 | `task_name` | string | Yes | Human-readable name for the task (1–128 chars) |
 | `model_name` | string | For ML tasks | Name of the model (required for `ml_training` and `ml_prediction`) |
 | `ml_class_type` | string | For training | Classification label (required for `ml_training`) |
+| `confidence_cutoff` | float | No | Optional 0–100 probability cutoff (default `50`); applies only to `ml_prediction` tasks |
 
 **Example (ML training):**
 
@@ -775,6 +778,7 @@ Configuration is loaded from `config.yml` first. Environment variables with the 
 | `GLYPH_TRUSTED_PROXIES` | `trusted_proxies` | Trusted proxy IPs/CIDRs (comma-separated) |
 | `GLYPH_LLM_ENABLED` | `llm.enabled` | Enable LLM analysis (nested, `_`-delimited) |
 | `GLYPH_LLM_BASE_URL` | `llm.base_url` | LLM endpoint base URL |
+| `GLYPH_LLM_PORT` | `llm.port` | LLM endpoint port (optional) |
 | `GLYPH_LLM_API_PATH` | `llm.api_path` | LLM chat completions path |
 | `GLYPH_LLM_MODEL` | `llm.model` | LLM model name |
 | `GLYPH_LLM_API_KEY` | `llm.api_key` | LLM API key |
@@ -792,8 +796,9 @@ A few more values are read directly from the environment, independent of `config
 | `GLYPH_RATE_LIMIT_REGISTER_MAX` / `GLYPH_RATE_LIMIT_REGISTER_WINDOW` | Override the registration rate limit |
 | `GLYPH_RATE_LIMIT_PASSWORD_CHANGE_MAX` / `GLYPH_RATE_LIMIT_PASSWORD_CHANGE_WINDOW` | Override the password-change rate limit |
 | `GLYPH_RATE_LIMIT_REFRESH_MAX` / `GLYPH_RATE_LIMIT_REFRESH_WINDOW` | Override the token-refresh rate limit |
+| `GLYPH_RATE_LIMIT_LLM_ANALYSIS_MAX` / `GLYPH_RATE_LIMIT_LLM_ANALYSIS_WINDOW` | Override the LLM-analysis rate limit |
 
-> **Production:** `GLYPH_USE_HTTPS=true` is **required** in production — including when running behind a TLS-terminating reverse proxy. When it is `false`, JWT cookies are sent without the `Secure` flag and the HSTS header is omitted, and the application only logs a critical warning (it does **not** refuse to start).
+> **Production:** `GLYPH_USE_HTTPS=true` is **strongly recommended** in production — including when running behind a TLS-terminating reverse proxy. When it is `false`, JWT cookies are sent without the `Secure` flag and the HSTS header is omitted, and the application only logs a critical warning (it does **not** refuse to start).
 
 **Example (setting values that are not defined in `config.yml`):**
 
@@ -923,7 +928,7 @@ form-action 'self'
 Glyph includes a comprehensive test suite. Run tests with:
 
 ```bash
-# Run all tests
+# Run all unit tests
 pytest
 
 # Run specific test file
@@ -939,5 +944,5 @@ pytest tests/e2e/ --no-cov
 Install Playwright browsers for e2e tests:
 
 ```bash
-playwright install
+playwright install chromium --with-deps
 ```

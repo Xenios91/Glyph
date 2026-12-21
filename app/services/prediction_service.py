@@ -17,7 +17,7 @@ from app.utils.common import format_code
 class PredictionService:
     """Service for prediction workflow management.
 
-    Encapsulates business logic for creating prediction tasks, retrieving
+    Encapsulates business logic for validating task names, retrieving
     results, and managing stored predictions.
     """
 
@@ -54,8 +54,10 @@ class PredictionService:
         """Get a paginated list of prediction metadata for a user.
 
         Uses a lightweight metadata-only query that does not deserialize the
-        ``functions_data`` BLOBs, and scopes the result to the rows the user
-        may access (own + legacy/unowned).
+        ``functions_data`` BLOBs, and scopes the result deny-by-default to the
+        user's own rows: unowned/legacy rows (``user_id`` IS NULL) are
+        excluded, matching the ``can_access`` rule (the anonymous user, id 0,
+        sees rows created with ``user_id`` 0).
 
         Args:
             user_id: The current user's id (0 for anonymous).
@@ -93,7 +95,8 @@ class PredictionService:
             task_name: The prediction task name.
             model_name: The model name used for prediction.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own row and unowned/legacy rows are considered.
+                the caller's own row is considered (unowned/legacy rows are
+                excluded, matching the deny-by-default ``can_access`` rule).
 
         Returns:
             PredictionResult object.
@@ -129,7 +132,8 @@ class PredictionService:
             model_name: The model name used for prediction.
             function_name: The function to retrieve details for.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own row and unowned/legacy rows are considered.
+                the caller's own row is considered (unowned/legacy rows are
+                excluded, matching the deny-by-default ``can_access`` rule).
 
         Returns:
             Tuple of (raw prediction data, formatted prediction tokens). The
@@ -178,7 +182,8 @@ class PredictionService:
         Args:
             model_name: The model whose predictions should be deleted.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own rows and unowned/legacy rows are deleted.
+                the caller's own rows are deleted (unowned/legacy rows and rows
+                owned by another user are left untouched).
 
         """
         await PredictionRepository.delete_model_predictions(model_name, user_id)

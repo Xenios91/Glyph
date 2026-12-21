@@ -1,9 +1,9 @@
 """Tests for ``scripts/migrate_llm_keys.py``.
 
-Covers the one-time re-encryption migration for legacy plaintext LLM API keys
-(SECURITY_AUDIT.md finding 14): plaintext rows must be re-encrypted at rest,
-already-encrypted rows must be left untouched (idempotency), and a missing
-database must be a no-op rather than an error.
+Covers the one-time re-encryption migration for legacy plaintext LLM API keys:
+plaintext rows must be re-encrypted at rest, already-encrypted rows must be
+left untouched (idempotency), and a missing database must be a no-op rather
+than an error.
 """
 
 import sqlite3

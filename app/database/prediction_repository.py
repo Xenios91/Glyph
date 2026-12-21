@@ -148,8 +148,9 @@ class PredictionRepository:
         """Get lightweight prediction metadata (no BLOB deserialization).
 
         Selects only the plain columns ``task_name``, ``model_name``,
-        ``function_count`` and ``user_id`` for the rows the given user may
-        access. Deny-by-default, matching the ``can_access`` rule: only the
+        ``function_count``, ``avg_confidence`` and ``user_id`` for the rows the
+        given user may access. Deny-by-default, matching the ``can_access``
+        rule: only the
         user's own rows (``user_id == user_id``) are returned; unowned/
         legacy rows (``user_id IS NULL``) are excluded. The anonymous user
         (auth disabled, id 0) sees rows created with ``user_id`` 0.
@@ -337,7 +338,8 @@ class PredictionRepository:
             model_name: Name of the model.
             function_name: Name of the function to retrieve.
             user_id: The caller's user id (0 for anonymous). When provided, only
-                the caller's own row and unowned/legacy rows are considered.
+                the caller's own row is considered (unowned/legacy rows are
+                excluded, matching the deny-by-default ``can_access`` rule).
 
         Returns:
             Dictionary containing function prediction data, or empty dict if not found.

@@ -1,7 +1,7 @@
 """Binary similarity computation service.
 
 Provides batch pairwise similarity computation across multiple binaries
-with result persistence and caching.
+in memory.
 """
 
 from collections.abc import Callable
@@ -67,7 +67,7 @@ class SimilarityMatrixEntry:
 
 @dataclass
 class BinaryFunctionEmbeddings:
-    """Pre-computed token embeddings for a single binary.
+    """Pre-computed filtered function data for a single binary.
 
     Attributes:
         binary_id: Database id of the binary.
@@ -98,7 +98,8 @@ class BinarySimilarityService:
             binary_id: Database id of the binary.
 
         Returns:
-            BinaryFunctionEmbeddings with filtered functions, or None on error.
+            BinaryFunctionEmbeddings with filtered functions, or None if the
+            binary has no functions or tokenization/filtering fails.
 
         """
         from app.database.binary_repository import BinaryRepository

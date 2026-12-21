@@ -86,7 +86,7 @@ def _longest_common_subsequence(a: list[str], b: list[str]) -> int:
     return prev[n]
 
 
-def compute_similarity(source_tokens: list[str], target_tokens: list[str], threshold: float = 0.7) -> float:
+def compute_similarity(source_tokens: list[str], target_tokens: list[str]) -> float:
     """Compute similarity score between two filtered token sequences.
 
     Combines Jaccard similarity on token sets with LCS ratio on
@@ -95,7 +95,6 @@ def compute_similarity(source_tokens: list[str], target_tokens: list[str], thres
     Args:
         source_tokens: Filtered tokens from the source function.
         target_tokens: Filtered tokens from the target function.
-        threshold: Minimum score to consider a match (informational).
 
     Returns:
         Float similarity score between 0.0 and 1.0.
@@ -109,12 +108,12 @@ def compute_similarity(source_tokens: list[str], target_tokens: list[str], thres
     target_set = set(target_tokens)
     intersection = len(source_set & target_set)
     union = len(source_set | target_set)
-    jaccard = intersection / union if union > 0 else 0.0
+    jaccard = intersection / union
 
     # LCS ratio on token sequences
     lcs_length = _longest_common_subsequence(source_tokens, target_tokens)
     max_len = max(len(source_tokens), len(target_tokens))
-    lcs_ratio = lcs_length / max_len if max_len > 0 else 0.0
+    lcs_ratio = lcs_length / max_len
 
     # Weighted combination (LCS weighted higher for structural similarity)
     return 0.4 * jaccard + 0.6 * lcs_ratio
@@ -211,7 +210,8 @@ async def compare_binaries(
 
     Returns:
         Comparison result dict with target metadata and matched functions,
-        or None if the target binary has no functions.
+        or None if the target binary has no functions or tokenization/filtering
+        fails.
 
     """
     from app.database.binary_repository import BinaryRepository

@@ -8,6 +8,8 @@ Submodules:
     dangerous_functions: Dangerous function scanning endpoints.
     models: Model management endpoints.
     predictions: Prediction endpoints.
+    scan_endpoint_base: Shared endpoint logic for the scan endpoint modules.
+    scan_targets: Shared scan-target resolution for the scan endpoints.
     status: Task status endpoints.
     tasks: Task execution endpoints.
 """

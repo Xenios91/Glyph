@@ -111,5 +111,5 @@ ENV GLYPH_ENV=production \
 # Run with uvicorn (single worker on purpose: the slowapi rate limiter and the
 # login-failure lockout tracker are in-process, so multiple workers would make
 # the effective brute-force budget N× the configured threshold and reset lockout
-# state on worker restarts — SECURITY_AUDIT.md finding 9).
+# state on worker restarts).
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

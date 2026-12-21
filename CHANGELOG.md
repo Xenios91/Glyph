@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Docs: corrected drift in the documentation — removed `similarity_computation` from the `POST /execute` task types (use the dedicated `/similarity-computation` endpoint; `400 UNSUPPORTED_TASK_TYPE`), documented the optional `confidence_cutoff` field on `POST /execute`, added the missing `RefreshToken`/`BehavioralScanReport` models, `refresh_tokens` table, and missing service/repository/utility/auth modules to the architecture docs, fixed stale line-number links, added the taint-analysis endpoints to the summary tables, and noted that the OpenAPI/Swagger endpoints are disabled in production
+
 ## [0.5.0] - 2026-12-17
 
 ### Added
@@ -54,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Behavioral scanning: a new scanner (`app/services/behavioral_scanner.py`) with a curated signature catalog (`app/services/behavioral_signatures_catalog.py`) that detects malware-associated behaviors (anti-debugging, anti-sandbox/anti-VM, process injection, credential harvesting, network C2, persistence, obfuscation/anti-analysis) using `api_call`, `string_pattern`, and `code_heuristic` detection methods, with per-finding evidence extraction from decompiled code
-- Behavioral scan API endpoints (`/api/v1/behavioral_scans`) and a web UI page, with scan reports persisted in a new `behavioral_scan_reports` table
+- Behavioral scan API endpoints (`/api/v1/behavioral-scans`) and a web UI page, with scan reports persisted in a new `behavioral_scan_reports` table
 - Taint analysis for dangerous function findings: a call-graph-based reachability service (`app/services/taint_analysis_service.py`) that identifies which functions (especially entry points) can reach a dangerous call site, with enumerated taint paths
 - SSRF guard (`app/utils/ssrf_guard.py`) for user-configured LLM `base_url` values: outbound server-side requests are resolved and validated against loopback, RFC1918, link-local (cloud metadata), reserved, and multicast ranges, with DNS-rebinding mitigation via address pinning
 - Secret-at-rest encryption (`app/utils/secret_cipher.py`): per-user LLM API keys are now stored Fernet-encrypted using a new `secret_cipher_key` setting (`GLYPH_SECRET_CIPHER_KEY`), with legacy plaintext values re-encrypted on next upsert

@@ -6,7 +6,6 @@ import pytest
 from app.services.dangerous_function_scanner import (
     ScanResult,
     _extract_usage_context,  # pyright: ignore[reportPrivateUsage]
-    _get_function_body_context,  # pyright: ignore[reportPrivateUsage]
     _scan_function_bodies,  # pyright: ignore[reportPrivateUsage]
     generate_report,
     scan_functions,
@@ -270,50 +269,6 @@ class TestExtractUsageContext:
         # Should not include unrelated statements
         for line in result:
             assert "strcpy" in line
-
-
-class TestGetFunctionBodyContext:
-    """Tests for _get_function_body_context helper."""
-
-    def test_empty_tokens(self) -> None:
-        """Empty tokens return empty context."""
-        assert _get_function_body_context([]) == []
-
-    def test_basic_context(self) -> None:
-        """First few statements are returned as context."""
-        tokens = [
-            "void",
-            "func()",
-            "{",
-            "int",
-            "x",
-            "=",
-            "0;",
-            "x",
-            "=",
-            "x",
-            "+",
-            "1;",
-            "return",
-            "x;",
-            "}",
-        ]
-        result = _get_function_body_context(tokens, max_lines=3)
-        assert len(result) > 0
-        assert len(result) <= 3
-
-    def test_max_lines_respected(self) -> None:
-        """max_lines parameter limits output."""
-        tokens = [f"stmt{i}; " for i in range(20)]
-        result = _get_function_body_context(tokens, max_lines=5)
-        assert len(result) <= 5
-
-    def test_long_lines_truncated(self) -> None:
-        """Long lines are truncated."""
-        tokens = [("X" * 400 + ";") for _ in range(3)]
-        result = _get_function_body_context(tokens, max_lines=3)
-        for line in result:
-            assert len(line) <= MAX_EVIDENCE_LENGTH + 3
 
 
 # ---------------------------------------------------------------------------

@@ -220,8 +220,7 @@ class TestUploadBinaryMimeTypeValidation:
 
     A previous version overrode the detected MIME type to
     ``application/x-sharedlib`` for any filename ending in ``.bin``, letting
-    arbitrary non-binary content land in the upload folder
-    (SECURITY_AUDIT.md finding 10).
+    arbitrary non-binary content land in the upload folder.
     """
 
     @pytest.fixture

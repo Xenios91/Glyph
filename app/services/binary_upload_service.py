@@ -85,25 +85,6 @@ class BinaryUploadService:
         return Path(filename).name
 
     @staticmethod
-    def validate_file_size(file_size: int) -> None:
-        """Validate file size against configured maximum.
-
-        Args:
-            file_size: Size of the file in bytes.
-
-        Raises:
-            ValidationError: If file exceeds maximum allowed size.
-
-        """
-        settings = get_settings()
-        max_file_size_bytes = settings.max_file_size_mb * 1024 * 1024
-        if file_size > max_file_size_bytes:
-            actual_size_mb = file_size / (1024 * 1024)
-            raise ValidationError(
-                f"File size ({actual_size_mb:.2f}MB) exceeds maximum allowed ({settings.max_file_size_mb}MB)",
-            )
-
-    @staticmethod
     def check_disk_space(file_size: int, upload_folder: str) -> None:
         """Check if there is sufficient disk space for the upload.
 
@@ -235,9 +216,8 @@ class BinaryUploadService:
         # A previous version overrode the detected type to
         # "application/x-sharedlib" for any client-supplied filename ending in
         # ".bin", which let arbitrary non-binary content (scripts, archives,
-        # text) bypass the ALLOWED_MIME_TYPES check below
-        # (SECURITY_AUDIT.md finding 10). Raw binary blobs are still accepted
-        # because "application/octet-stream" is in the whitelist.
+        # text) bypass the ALLOWED_MIME_TYPES check below. Raw binary blobs are
+        # still accepted because "application/octet-stream" is in the whitelist.
         if mime_type not in ALLOWED_MIME_TYPES:
             await self.cleanup_file(file_path)
             raise ValidationError(f"File type '{mime_type}' not allowed. Expected binary/ELF format")

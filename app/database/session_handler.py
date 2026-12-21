@@ -125,8 +125,7 @@ def _validate_identifier(name: str) -> str:
     originate from internal constants or DB-returned PRAGMA rows, but this
     fail-closed guard ensures that any future change letting a
     user-controlled string reach a table/column/index name raises
-    ``ValueError`` instead of becoming SQL injection
-    (SECURITY_AUDIT.md finding 12).
+    ``ValueError`` instead of becoming SQL injection.
 
     Args:
         name: The identifier to validate.

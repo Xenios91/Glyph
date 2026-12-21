@@ -77,6 +77,7 @@ Glyph is an architecture-independent binary analysis tool that uses NLP techniqu
 - **`endpoints.py`** - Authentication API endpoints under `/auth`: register, token, refresh, logout, current user, password change, profile update, and API key management
 - **`schemas.py`** - Pydantic schemas for authentication data
 - **`security_logger.py`** - Security event logging and IP blocking
+- **`credential_verification.py`** - Shared credential verification (brute-force lockout and security logging) for the API and web login paths
 
 ### Web Layer (`app/web/`)
 
@@ -102,6 +103,10 @@ Glyph is an architecture-independent binary analysis tool that uses NLP techniqu
 - **`dangerous_functions_catalog.py`** - Catalog of dangerous/insecure C library functions
 - **`taint_analysis_service.py`** - Taint analysis (call-graph reachability) of dangerous-function sinks: input-receiver detection, backward BFS, and taint-path enumeration
 - **`llm_analysis_service.py`** - LLM analysis of dangerous-function findings via an OpenAI-compatible chat completions endpoint
+- **`behavioral_scanner.py`** - Behavioral scanning of decompiled functions against the signature catalog (malware-associated behavior detection with usage-context extraction)
+- **`behavioral_signatures_catalog.py`** - Data-driven catalog of malware behavior signatures organized by behavior category
+- **`decompiled_code.py`** - Shared helpers for normalizing decompiled function tokens (statement splitting, truncation, evidence deduplication/capping)
+- **`scan_catalog_base.py`** - Shared primitives for the dangerous-function and behavioral scan catalogs (severity ordering, category indexing, severity counting)
 
 ### Database Layer (`app/database/`)
 
@@ -118,6 +123,8 @@ Glyph is an architecture-independent binary analysis tool that uses NLP techniqu
   - `SimilarityPair` - Pairwise similarity results
   - `LLMAnalysisResult` - Stored LLM analyses of dangerous-function findings
   - `ScanReport` - Stored dangerous function scan reports
+  - `RefreshToken` - Current valid refresh token per user (jti-based revocation; `refresh_tokens` table)
+  - `BehavioralScanReport` - Stored behavioral scan reports (`behavioral_scan_reports` table)
 - **`session_handler.py`** - Async database session management (six per-purpose engines, WAL mode)
 - **`repository.py`** - `UserRepository` (Argon2id password hashing) and `APIKeyRepository` (bcrypt key hashing)
 - **`binary_repository.py`** - Repository for `Binary`/`BinaryFunction` operations
@@ -127,6 +134,8 @@ Glyph is an architecture-independent binary analysis tool that uses NLP techniqu
 - **`llm_result_repository.py`** - Repository for `LLMAnalysisResult` operations
 - **`llm_user_config_repository.py`** - Repository for `LLMUserConfig` operations
 - **`scan_report_repository.py`** - Repository for `ScanReport` operations
+- **`scan_report_repository_base.py`** - Shared repository base for the `scan_reports` and `behavioral_scan_reports` tables (identical schema/CRUD semantics)
+- **`behavioral_scan_report_repository.py`** - Repository for `BehavioralScanReport` operations
 - **`similarity_repository.py`** - Repository for `SimilarityComputation`/`SimilarityPair` operations
 
 ### Processing Layer (`app/processing/`)
@@ -155,6 +164,8 @@ Glyph is an architecture-independent binary analysis tool that uses NLP techniqu
 - **`request_context.py`** - Async-safe request context capture/restore for background tasks
 - **`responses.py`** - Standardized API response models (success/error envelopes)
 - **`secure_deserializer.py`** - Allowlist-based secure pickle/joblib deserialization
+- **`ssrf_guard.py`** - SSRF guard for outbound server-side requests (re-validates LLM `base_url` and resolved addresses against private/reserved ranges)
+- **`secret_cipher.py`** - Symmetric Fernet encryption for secrets at rest (per-user LLM API keys)
 
 ### Configuration (`app/config/`)
 
@@ -276,7 +287,7 @@ Six per-purpose SQLite databases (under `data/`, overridable via `GLYPH_DATA_DIR
 | `models.db` | `models` | Stores trained ML models (encoder + pipeline serialized via joblib) |
 | `predictions.db` | `predictions` | Stores prediction tasks and results |
 | `functions.db` | `functions` | Stores extracted functions per model |
-| `auth.db` | `users`, `api_keys`, `llm_user_configs` | Authentication, API key management, per-user LLM configuration |
+| `auth.db` | `users`, `api_keys`, `llm_user_configs`, `refresh_tokens` | Authentication, API key management, per-user LLM configuration, refresh-token revocation |
 | `binaries.db` | `binaries`, `binary_functions` | Uploaded binaries and raw decompiled functions |
 | `intelligence.db` | `similarity_computations`, `similarity_pairs`, `llm_analysis_results`, `scan_reports`, `behavioral_scan_reports` | Similarity computations, LLM analysis results, and scan reports (dangerous-function + behavioral) |
 

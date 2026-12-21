@@ -397,9 +397,10 @@ async def run_similarity_computation_task(
 ) -> None:
     """Execute similarity matrix computation across a set of binaries.
 
-    Computes pairwise similarity for all unique binary pairs using the
-    existing compute_similarity() method with in-memory tokenization
-    and filtering. Results are persisted to the intelligence database.
+    Computes pairwise similarity for all unique binary pairs using
+    BinarySimilarityService.compute_similarity_matrix() with in-memory
+    tokenization and filtering. Results are persisted to the
+    intelligence database.
 
     Args:
         binary_ids: List of binary IDs to compare.

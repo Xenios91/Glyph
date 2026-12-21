@@ -48,6 +48,8 @@ Each catalog entry includes:
 | GET | `/api/v1/dangerous-functions/available-models` | List scannable models |
 | POST | `/api/v1/dangerous-functions/scan` | Run a scan |
 | GET | `/api/v1/dangerous-functions/scan-results` | Retrieve the last stored scan report for a target (null data when none) |
+| POST | `/api/v1/dangerous-functions/taint-analysis` | Run taint analysis for a single dangerous function finding |
+| POST | `/api/v1/dangerous-functions/taint-analysis/batch` | Run taint analysis for all findings of a scanned binary |
 | POST | `/api/v1/dangerous-functions/llm-analysis` | Analyze findings with the configured LLM endpoint |
 | GET | `/api/v1/dangerous-functions/llm-results` | Retrieve stored LLM analysis results |
 | DELETE | `/api/v1/dangerous-functions/llm-results` | Delete stored LLM analysis results for a target (keeps the scan report) |

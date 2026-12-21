@@ -579,8 +579,8 @@ class SaveRawFunctionsStep(PipelineStep):
 class LoadBinaryFunctionsStep(PipelineStep):
     """Load raw functions from the BinaryFunction table for a given binary.
 
-    Used at the start of task pipelines (ML Training, ML Prediction,
-    Code Reuse) to load stored raw functions instead of re-decompiling.
+    Used at the start of the ML training and ML prediction task pipelines
+    to load stored raw functions instead of re-decompiling.
     """
 
     def get_name(self) -> str:

@@ -63,7 +63,7 @@ def create_app() -> FastAPI:
     # In production, disable the auto-generated API docs routes. Swagger UI
     # requires a relaxed CSP (inline scripts + jsdelivr, see
     # CSPMiddleware.CSP_HEADER_DOCS), so the docs must not be exposed
-    # publicly (SECURITY_AUDIT.md finding 8).
+    # publicly.
     env = os.environ.get("GLYPH_ENV", os.environ.get("ENV", "development"))
     if env == "production":
         docs_kwargs: dict[str, Any] = {"docs_url": None, "redoc_url": None, "openapi_url": None}
@@ -166,7 +166,7 @@ def create_app() -> FastAPI:
         except Exception as e:
             # Keep the detailed exception in the log only; the /ready response
             # must not leak driver/file-path/hostname details to unauthenticated
-            # callers (SECURITY_AUDIT.md finding 7).
+            # callers.
             logger.warning("Database readiness check failed: {}", e)
             component_status["database"] = "error"
 
@@ -236,8 +236,6 @@ async def http_exception_handler(
 
     if exc.status_code == 401 and ACCEPT_TYPE in accept:
         redirect_path = request.url.path
-        if not redirect_path.startswith("/"):
-            redirect_path = "/"
         redirect_path = "/".join(segment for segment in redirect_path.split("/") if segment and segment != "..")
         if not redirect_path.startswith("/"):
             redirect_path = "/"
@@ -319,8 +317,6 @@ def run() -> None:
     (defaults: ``0.0.0.0`` and ``8000``).
 
     """
-    import os
-
     import uvicorn
 
     uvicorn.run(

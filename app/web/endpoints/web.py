@@ -105,8 +105,7 @@ async def get_list_models(
 
     # Owner-scoped: only this user's active tasks are exposed. The previous
     # call to TaskManager.get_all_status() leaked every other user's active
-    # task UUIDs and statuses to any authenticated user
-    # (SECURITY_AUDIT.md finding 11).
+    # task UUIDs and statuses to any authenticated user.
     models_status: dict[str, str] = TaskManager.get_status_for_user(current_user.id)
     for model in models:
         models_status[model] = "complete"

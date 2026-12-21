@@ -281,7 +281,7 @@ def log_token_refresh(user_id: int, token_type: str, ip_address: str | None = No
 
     Args:
         user_id: The user's ID.
-        token_type: The type of token being refreshed (access, refresh).
+        token_type: The type of token being refreshed (e.g., access, refresh, access_and_refresh).
         ip_address: The IP address of the request.
 
     """
@@ -295,7 +295,7 @@ def log_api_key_usage(user_id: int, api_key_prefix: str, endpoint: str, ip_addre
 
     Args:
         user_id: The user's ID.
-        api_key_prefix: First 4 characters of the API key for identification.
+        api_key_prefix: First 8 characters of the API key for identification.
         endpoint: The API endpoint accessed.
         ip_address: The IP address of the request.
 

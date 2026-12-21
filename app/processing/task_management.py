@@ -1,8 +1,9 @@
 """Task management module for Glyph application.
 
-This module provides task execution management for training, prediction,
-and Ghidra analysis tasks. It integrates with the pluggable pipeline
-framework for processing binary analysis workflows.
+This module provides task execution management primitives for binary
+analysis workflows: a task registry (TaskManager) for tracking task
+status, ownership, and results, and an event watcher (EventWatcher) for
+monitoring executor futures and invoking completion callbacks.
 
 """
 

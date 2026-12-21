@@ -169,6 +169,7 @@ class ScanReportResponse(BaseModel):
         medium_count: Medium severity count.
         low_count: Low severity count.
         results: Individual scan results.
+        taint_results: Taint analysis results, if present.
 
     """
 

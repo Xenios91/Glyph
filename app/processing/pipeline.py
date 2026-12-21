@@ -163,7 +163,8 @@ class ProcessingPipeline:
             context: The initial pipeline context.
 
         Returns:
-            The final pipeline context after all steps complete.
+            The final pipeline context after all steps have executed, or
+            after the first step fails.
 
         """
         logger.info(

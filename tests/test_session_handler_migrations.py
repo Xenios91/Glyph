@@ -1,6 +1,6 @@
 """Tests for migration identifier validation in ``app.database.session_handler``.
 
-Covers SECURITY_AUDIT.md finding 12: f-string SQL in migration DDL must be
+Covers the fail-closed identifier guard: f-string SQL in migration DDL must be
 fail-closed — any identifier that is not a bare SQL name must raise
 ``ValueError`` before it can be interpolated into a DDL/PRAGMA statement.
 """

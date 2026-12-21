@@ -1398,6 +1398,66 @@ A sink with no callers is a valid (empty) report: `total_tainted_callers` is `0`
 
 ---
 
+#### POST `/taint-analysis/batch`
+
+Run taint analysis for many scan findings of one binary in a single request. The binary's call graph is built once and the backward reachability traversal runs once per distinct sink, so findings that share a sink do not repeat the work. Each finding result carries a `user_impacted` flag (true when an entry point or an input-receiving function can reach the sink). Findings whose sink is not a function of the binary are reported with `status: "error"` instead of failing the whole batch. Results are persisted on the binary's stored scan report.
+
+**Request Body:**
+```json
+{
+  "binaryId": 5,
+  "findings": [
+    { "function_name": "strcpy", "containing_function": "FUN_00401230" },
+    { "function_name": "system", "containing_function": "FUN_00402000" }
+  ]
+}
+```
+
+- `binaryId` (required): Database ID of the binary the findings belong to.
+- `findings` (required, 1–1000 items): Scan findings to analyze. Each entry has `function_name` (required) and `containing_function` (optional; used as the sink when it differs from `function_name`).
+
+**Response:** `200 OK`
+
+```json
+{
+  "success": true,
+  "data": {
+    "binary_id": 5,
+    "findings": [
+      {
+        "binary_id": 5,
+        "function_name": "strcpy",
+        "containing_function": "FUN_00401230",
+        "sink_function": "FUN_00401230",
+        "status": "success",
+        "user_impacted": true,
+        "total_tainted_callers": 2,
+        "entry_points_reaching_sink": ["main"],
+        "input_receivers_reaching_sink": ["read_input"],
+        "tainted_callers": [ { "function_name": "main", "depth": 2 } ],
+        "paths": [["main", "read_input", "FUN_00401230"]],
+        "error": null
+      }
+    ],
+    "summary": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "user_impacted_count": 1
+    }
+  },
+  "message": "Batch taint analysis complete: 1/1 succeeded, 1 sink(s) reachable from user input"
+}
+```
+
+**Errors:**
+- `401` — Not authenticated
+- `403` — The binary is owned by a different user
+- `404` — The binary does not exist
+- `422` — Missing `binaryId` or `findings`, or an empty `findings` list
+
+---
+
 ### Behavioral Scans
 
 Base path: `/api/v1/behavioral-scans`
@@ -1730,7 +1790,8 @@ Execute an analysis task on a previously uploaded binary.
   "task_type": "code_reuse",
   "task_name": "analyze_sample",
   "model_name": null,
-  "ml_class_type": null
+  "ml_class_type": null,
+  "confidence_cutoff": null
 }
 ```
 
@@ -1739,11 +1800,12 @@ Execute an analysis task on a previously uploaded binary.
 - `dangerous_functions` — Dangerous function scanning
 - `ml_training` — ML model training
 - `ml_prediction` — ML model prediction
-- `similarity_computation` — Binary similarity computation
 
 **Notes:**
 - `model_name` is required for `ml_training` and `ml_prediction` tasks.
 - `ml_class_type` is required for `ml_training` tasks.
+- `confidence_cutoff` (optional, range 0–100, default `50`): probability cutoff applied only to `ml_prediction` tasks.
+- `similarity_computation` is **not** a valid `task_type` for `/execute` — use the dedicated `POST /similarity-computation` endpoint instead.
 
 **Response:** `200 OK`
 
@@ -1764,6 +1826,7 @@ Execute an analysis task on a previously uploaded binary.
 - `404` — Binary not found
 - `403` — Access denied (binary owned by another user)
 - `400` — Missing `model_name` or `ml_class_type` for ML tasks
+- `400` — `UNSUPPORTED_TASK_TYPE` (when `task_type` is `similarity_computation`; use the dedicated `POST /similarity-computation` endpoint instead)
 
 ---
 

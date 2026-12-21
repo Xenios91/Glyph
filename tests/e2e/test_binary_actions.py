@@ -4,7 +4,6 @@
 Covers the newly-wired "what can I do with this binary?" surface:
 - binary detail FUNCTIONS tab rows navigate to /getFunction (R3)
 - binary detail action row deep-links with the binary pre-filled (R3/R4)
-- run-task execute -> completed -> redirect to /task-results (R2)
 - task-results renders dangerous-functions results and API error paths (R2)
 - task-results code-reuse matches open an in-page code-diff modal (R12)
 - library task modal options deep-link from the canonical BinaryActions list (R4)
@@ -111,43 +110,6 @@ def _mock_binary_list(page: Any) -> None:
         )
 
     page.route("**/api/v1/binaries/list*", handler)
-
-
-def _mock_task_execute(page: Any) -> None:
-    """Mock POST /api/v1/tasks/execute (task accepted with a fixed uuid)."""
-
-    def handler(route: Any) -> None:
-        _fulfill_json(
-            route,
-            {
-                "success": True,
-                "data": {
-                    "task_uuid": "test-uuid-123",
-                    "task_type": "dangerous_functions",
-                    "binary_id": 1,
-                    "status": "starting",
-                },
-                "message": "Task started",
-            },
-        )
-
-    page.route("**/api/v1/tasks/execute", handler)
-
-
-def _mock_task_status(page: Any) -> None:
-    """Mock GET /api/v1/tasks/test-uuid-123/status (immediately completed)."""
-
-    def handler(route: Any) -> None:
-        _fulfill_json(
-            route,
-            {
-                "success": True,
-                "data": {"status": "completed"},
-                "message": "ok",
-            },
-        )
-
-    page.route("**/api/v1/tasks/test-uuid-123/status", handler)
 
 
 def _mock_task_results(page: Any) -> None:
@@ -264,7 +226,7 @@ class TestBinaryDetailActions:
         assert query["binary_id"] == ["1"]
 
     def test_action_row_deep_links_with_binary(self, page: Any, server: Any) -> None:
-        """The action row offers all 6 canonical actions with the binary pre-filled."""
+        """The action row offers all 5 canonical actions with the binary pre-filled."""
         register_and_login(page)
         _mock_binary_detail(page)
         _mock_binary_functions(page)
@@ -273,7 +235,7 @@ class TestBinaryDetailActions:
         page.wait_for_load_state("networkidle")
 
         expect(page.locator("#binary-actions")).to_be_visible()
-        expect(page.locator("#binary-actions-list a.task-option")).to_have_count(6)
+        expect(page.locator("#binary-actions-list a.task-option")).to_have_count(5)
 
         expect(page.locator("#binary-actions-list a[data-task-type='dangerous_functions']")).to_have_attribute(
             "href", "/getDangerousFunctions?binary_id=1"
@@ -290,43 +252,10 @@ class TestBinaryDetailActions:
         expect(page.locator("#binary-actions-list a[data-task-type='similarity']")).to_have_attribute(
             "href", "/similarity-dashboard?binary_id=1"
         )
-        expect(page.locator("#binary-actions-list a[data-task-type='run_task']")).to_have_attribute(
-            "href", "/run-task?binary_id=1&binary_name=mock_binary_001"
-        )
-
-        # The RUN TASK action deep-links to the previously-unreachable page
-        # with the binary pre-filled.
-        page.locator("#binary-actions-list a[data-task-type='run_task']").click()
-        page.wait_for_url("**/run-task*")
-        expect(page.locator("#binary-name")).to_have_text("mock_binary_001")
-        expect(page.locator("#binary-id-display")).to_have_text("1")
 
 
-class TestRunTaskJourney:
-    """R2: the run-task -> task-results journey is wired end to end."""
-
-    def test_execute_redirects_to_task_results(self, page: Any, server: Any) -> None:
-        """Executing a task redirects to /task-results once it completes."""
-        register_and_login(page)
-        _mock_binary_detail(page)
-        _mock_task_execute(page)
-        _mock_task_status(page)
-
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=mock_binary_001")
-        page.wait_for_load_state("networkidle")
-
-        # Page loads with the binary pre-filled from the query string.
-        expect(page.locator("#binary-name")).to_have_text("mock_binary_001")
-        expect(page.locator("#function-count")).to_have_text("2")
-        expect(page.locator("#task-type option")).to_have_count(3)
-        expect(page.locator("#task-type option[value='ml_prediction']")).to_be_attached()
-        expect(page.locator("#task-name")).to_have_value(re.compile(r"^task_"))
-
-        page.locator("#execute-btn").click()
-        page.wait_for_url("**/task-results*")
-
-        query = urllib.parse.parse_qs(urllib.parse.urlsplit(page.url).query)
-        assert query["task_uuid"] == ["test-uuid-123"]
+class TestTaskResults:
+    """R2: the task-results page renders results and API error paths."""
 
     def test_task_results_renders_dangerous_functions_results(self, page: Any, server: Any) -> None:
         """Task results render the dangerous-functions summary and scan blocks."""
@@ -412,7 +341,7 @@ class TestLibraryTaskModal:
     """R4: the library task modal derives its options from the canonical list."""
 
     def test_modal_options_deep_link_from_canonical_list(self, page: Any, server: Any) -> None:
-        """The modal offers the 5 non-redundant canonical actions deep-linked to the binary."""
+        """The modal offers all 5 canonical actions deep-linked to the binary."""
         register_and_login(page)
         _mock_binary_list(page)
 
@@ -423,8 +352,8 @@ class TestLibraryTaskModal:
         page.locator(".btn-run-task").click()
         expect(page.locator("#task-modal-overlay")).to_have_class(re.compile("is-visible"))
 
-        # The run_task action is excluded: the modal itself is the run-task
-        # flow, so offering RUN TASK again would be redundant.
+        # The modal renders every canonical action (5 total); there is no
+        # run_task entry in the canonical list.
         expect(page.locator("#task-modal-options a.task-option")).to_have_count(5)
         expect(page.locator("#task-modal-options a[data-task-type='run_task']")).to_have_count(0)
         expect(page.locator("#task-modal-options a[data-task-type='dangerous_functions']")).to_have_attribute(

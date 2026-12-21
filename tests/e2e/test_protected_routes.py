@@ -77,12 +77,6 @@ class TestProtectedRoutesRedirect:
         current_url = page.url
         assert "/login" in current_url or page.title() != "Glyph - Binary Details"
 
-    def test_run_task_redirects_to_login(self, page: Any, server: Any) -> None:
-        """Test that accessing run task page redirects to login."""
-        page.goto(f"{BASE_URL}/run-task?binary_id=1&binary_name=test", wait_until="commit")
-        current_url = page.url
-        assert "/login" in current_url or page.title() != "Glyph - Run Task"
-
     def test_create_model_redirects_to_login(self, page: Any, server: Any) -> None:
         """Test that accessing create model page redirects to login."""
         page.goto(f"{BASE_URL}/create-model", wait_until="commit")

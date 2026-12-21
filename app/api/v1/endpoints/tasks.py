@@ -1,7 +1,8 @@
 """Task execution endpoints for Glyph API v1.
 
 Provides endpoints for executing analysis tasks (code reuse detection,
-ML training, ML prediction) on previously uploaded binaries.
+dangerous function scanning, ML training, ML prediction) on previously
+uploaded binaries, plus endpoints for managing similarity computations.
 """
 
 from typing import Annotated, Any
