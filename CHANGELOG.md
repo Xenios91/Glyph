@@ -5,8 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
 ### Changed
 - Docs: corrected drift in the documentation — removed `similarity_computation` from the `POST /execute` task types (use the dedicated `/similarity-computation` endpoint; `400 UNSUPPORTED_TASK_TYPE`), documented the optional `confidence_cutoff` field on `POST /execute`, added the missing `RefreshToken`/`BehavioralScanReport` models, `refresh_tokens` table, and missing service/repository/utility/auth modules to the architecture docs, fixed stale line-number links, added the taint-analysis endpoints to the summary tables, and noted that the OpenAPI/Swagger endpoints are disabled in production
 
